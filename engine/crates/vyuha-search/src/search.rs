@@ -265,7 +265,18 @@ impl Searcher {
         for i in 0..moves.len() {
             let mv = pick_next_move(&mut moves, &mut scores, i);
             board.make_move(mv);
-            let score = -self.negamax(board, depth - 1, ply + 1, -beta, -alpha);
+
+            let score = if i == 0 {
+                // Full window on the first (likely best) move.
+                -self.negamax(board, depth - 1, ply + 1, -beta, -alpha)
+            } else {
+                // Principal Variation Search: zero-window probe first, re-search on fail-high.
+                let mut s = -self.negamax(board, depth - 1, ply + 1, -alpha - 1, -alpha);
+                if s > alpha && s < beta {
+                    s = -self.negamax(board, depth - 1, ply + 1, -beta, -alpha);
+                }
+                s
+            };
             board.unmake_move(mv);
 
             if self.tm.aborted {

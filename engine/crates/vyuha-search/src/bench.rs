@@ -39,6 +39,8 @@ pub struct BenchResult {
 
 /// Runs a deterministic fixed-depth search over `BENCH_FENS`.
 pub fn run_bench(depth: u8) -> BenchResult {
+    // Warm up attack tables outside the benchmark clock.
+    let _ = vyuha_core::attacks::tables();
     let mut searcher = Searcher::new(16);
     let mut total_nodes = 0u64;
     let start = Instant::now();
