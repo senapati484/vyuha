@@ -1,3 +1,219 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --surface-canvas: #f5f4f0;
+  --surface-panel: #ffffff;
+  --surface-subtle: #eeede8;
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --accent-jade: #0d7a5f;
+  --accent-jade-hover: #0a634d;
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.dark {
+  --surface-canvas: #0b0f17;
+  --surface-panel: #121826;
+  --surface-subtle: #182032;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --accent-jade: #10b981;
+  --accent-jade-hover: #34d399;
+}
+
+/* Browser surfaces themed to palette */
+::selection {
+  background: rgba(16, 185, 129, 0.28);
+  color: inherit;
+}
+
+input,
+textarea {
+  caret-color: var(--accent-jade);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.55);
+}
+
+button:focus-visible,
+input:focus-visible,
+[role="gridcell"]:focus-visible {
+  outline: 2px solid var(--accent-jade);
+  outline-offset: 2px;
+}
+
+/* Authored chess motion keyframes (GPU-composited only) */
+@keyframes dot-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes capture-ghost {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+}
+
+@keyframes check-ring-pulse {
+  0% {
+    opacity: 0.3;
+    transform: scale(0.88);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+@keyframes arrow-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0.88;
+  }
+}
+
+@keyframes panel-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.anim-dot-pop {
+  animation: dot-pop 120ms var(--ease-settle) both;
+}
+
+.anim-capture-ghost {
+  animation: capture-ghost 130ms var(--ease-exit) both;
+}
+
+.anim-check-pulse {
+  animation: check-ring-pulse 280ms var(--ease-settle) both;
+}
+
+.anim-arrow-draw {
+  stroke-dasharray: 1;
+  animation: arrow-draw 220ms var(--ease-settle) both;
+}
+
+.anim-panel-reveal {
+  animation: panel-reveal 180ms var(--ease-settle) both;
+}
+
+.anim-modal-in {
+  animation: modal-in 190ms var(--ease-settle) both;
+}
+
+.anim-backdrop-in {
+  animation: backdrop-in 160ms ease-out both;
+}
+
+.anim-chart-draw {
+  stroke-dasharray: 1;
+  animation: chart-draw 380ms var(--ease-settle) both;
+}
+
+.btn-tactile {
+  transition: transform 95ms var(--ease-settle), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Reduced motion: strip spatial glides, keep gentle state feedback */
+@media (prefers-reduced-motion: reduce) {
+  .anim-dot-pop,
+  .anim-capture-ghost,
+  .anim-check-pulse,
+  .anim-arrow-draw,
+  .anim-panel-reveal,
+  .anim-modal-in,
+  .anim-chart-draw {
+    animation-duration: 1ms !important;
+  }
+  .piece-glide {
+    transition-duration: 0ms !important;
+  }
+  .eval-bar-glide {
+    transition-duration: 120ms !important;
+  }
+}

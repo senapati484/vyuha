@@ -3,7 +3,7 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** ALL PHASES 0–9 COMPLETE (Phase 7 NNUE training run optional/ready to execute)
+- **Completed Phase:** ALL PHASES 0–9 COMPLETE + UI/UX & Motion Overhaul (Phase 7 NNUE training run optional/ready to execute)
 - **Next Phase:** Optional — run 10M+ datagen + `bullet --features metal` + tighter `--games 200` ladder calibration + Vercel/GitHub Releases deployment
 
 ## Repository Layout
@@ -120,6 +120,12 @@ Vyuha/
 - **Persistence (`web/src/lib/storage.ts`):** IndexedDB auto-saving completed games with Saved Games modal (load, review, delete).
 - **Accessibility & UX:** keyboard shortcuts (`ArrowLeft/Right`, `Home/End`, `f` flip), `aria-live="polite"` move/result announcements, polished `README.md` with Mermaid architecture diagram, UCI/SPRT/calibration/NNUE guides.
 - **Final Verification:** ESLint `0/0`, Next.js `16.5.3` static build `1.18s`, **45/45 Rust release tests pass** (0 warnings), **50 games / 8,823 plies parity OK**.
+
+## UI/UX & Motion Overhaul (Post-Phase 9)
+- **GPU-composited Chess Motion (`ChessBoard.tsx`, `globals.css`):** persistent `translate3d` piece layer with stable piece IDs handling normal moves, castling (king + rook simultaneously), en passant & capture fading ghosts, promotion color-match glide, undo/history reverse glide, and clean resets on `>4`-piece diffs; pure React 19 state reconciliation (no refs read during render, no cascading effect `setState`). Added `4px` drag threshold, lifted dragged piece, animated legal dots/rings, SVG `pathLength={1}` arrow draw, one-shot check pulse, tactile button press feedback, and `prefers-reduced-motion` handling — zero extra animation dependencies.
+- **Themes & Settings (`preferences.ts`, `SettingsPopover.tsx`):** persisted `localStorage` preferences via `useSyncExternalStore`, 3 board themes (`Jade`, `Walnut`, `Slate`), 3 animation speeds (`Normal 170ms`, `Snappy 85ms`, `Off 0ms`), coordinates toggle, sound toggle, dark/light appearance toggle, Escape & outside-click dismissal (with toggle button guard).
+- **Layout & Craft (`VyuhaApp.tsx`, `EvalBar.tsx`, `TracePanel.tsx`, `AdaptiveChart.tsx`, `NewGameModal.tsx`, `SavedGamesModal.tsx`, `layout.tsx`):** `Plus Jakarta Sans` + `JetBrains Mono` via `next/font/google` (fixed CSS variable naming cycle in `@theme inline`), slim sticky header, GPU `scaleY` EvalBar visible on mobile (`w-3 sm:w-5`), 3-tab right panel (`Moves` / `Why?` / `Review`) with sliding indicator and unread trace dot, skeleton loading trace panel, `pathLength={1}` adaptive chart draw, collapsible PGN/FEN drawer, extracted `NewGameModal` & `SavedGamesModal` with backdrop/Escape close, and sticky mobile bottom thumb-zone dock with safe-area padding.
+- **Verification:** Impeccable detector (`detect.mjs`) `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static production build `1.15s`. Note: live Chrome DevTools visual pass could not connect (remote debugging unavailable on host); ready for interactive user check at `http://localhost:3000`.
 
 ## Optional Next Actions (Post-v1)
 - Run 10–20M pilot datagen (`vyuha datagen`) → train NNUE with `tools/train/` (`bullet --features metal`) → embed `nnue.bin` → verify SPRT `>= +100 Elo`.
