@@ -12,3 +12,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 vyuha-core = { path = "../vyuha-core" }
 vyuha-search = { path = "../vyuha-search" }
+wasm-bindgen = "0.2"

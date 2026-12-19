@@ -15,11 +15,12 @@ Every code dependency, external tool, opening book, piece set, and sound asset m
 |---|---|---|
 | `next`, `react`, `react-dom` | MIT | Installed in Phase 0 |
 | `tailwindcss` | MIT | Installed in Phase 0 |
-| `chess.js` v1+ | BSD-2-Clause | Planned (Phase 5) |
-| `react-chessboard` v5+ | MIT | Planned (Phase 5) |
+| `chess.js` v1+ | BSD-2-Clause | Installed (Phase 5) |
+| `lucide-react` | ISC | Installed (Phase 5) — UI icons |
+| `react-chessboard` v5+ | MIT | Not used — replaced with custom zero-dep SVG board (`ChessBoard.tsx`) |
 | `lichess-org/chess-openings` (`a.tsv`–`e.tsv`) | CC0-1.0 (Public Domain) | Planned (Phase 9) |
-| Piece SVGs (`web/public/pieces/`) | Original / MIT | Planned (Phase 5) — zero chess.com art |
-| Sound effects (`web/public/sounds/`) | Original / CC0 | Planned (Phase 5) — log exact source on import |
+| Piece SVGs (`web/src/components/pieces.tsx`) | Original / MIT | Built (Phase 5) — Chaturanga-inspired geometric SVGs, zero chess.com art |
+| Sound effects (`web/src/lib/sounds.ts`) | Original / MIT | Built (Phase 5) — Web Audio API synthesized tones, zero external files |
 
 ## Excluded Libraries
 | Package | License | Reason Excluded |

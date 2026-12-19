@@ -19,7 +19,7 @@ bench:
 	cd $(ENGINE_DIR) && cargo run --release --bin vyuha -- bench 8
 
 wasm:
-	@echo "WASM build will be wired in Phase 5 (wasm-pack --target web --release)."
+	cd $(ENGINE_DIR)/crates/vyuha-wasm && RUSTFLAGS="-C target-feature=+simd128" wasm-pack build --target web --release --out-dir ../../../web/public/wasm && rm -f ../../../web/public/wasm/.gitignore
 
 web:
 	cd $(WEB_DIR) && npm run dev

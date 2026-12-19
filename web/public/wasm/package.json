@@ -1,0 +1,20 @@
+{
+  "name": "vyuha-wasm",
+  "type": "module",
+  "collaborators": [
+    "Sayan Senapati"
+  ],
+  "description": "WebAssembly bindings (single-threaded, chunked search) for Vyuha in the browser.",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "vyuha_wasm_bg.wasm",
+    "vyuha_wasm.js",
+    "vyuha_wasm.d.ts"
+  ],
+  "main": "vyuha_wasm.js",
+  "types": "vyuha_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

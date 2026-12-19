@@ -1,11 +1,184 @@
-//! Vyuha WASM: browser-safe, single-threaded engine interface.
-//! `wasm-bindgen` bindings and chunked search slicing are wired in Phase 5.
+//! Vyuha WASM: browser-safe, single-threaded engine interface with chunked search.
+//!
+//! Runs inside a Web Worker without SharedArrayBuffer / COOP / COEP headers.
+//! The Worker drives iterative deepening depth-by-depth via `search_step`, allowing
+//! instant cancellation between depths when the user presses Stop, Resign, or Takeback.
 
-/// Crate identity used during Phase 0 scaffolding.
+use vyuha_core::{Board, Move, MoveList};
+use vyuha_search::{evaluate_breakdown, score_to_mate_moves, SearchLimits, Searcher};
+use wasm_bindgen::prelude::*;
+
 pub const CRATE_NAME: &str = "vyuha-wasm";
 
 pub fn engine_ready() -> bool {
     vyuha_search::core_name() == "vyuha-core"
+}
+
+fn parse_move_list(json: &str) -> Result<Vec<String>, String> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() || trimmed == "[]" {
+        return Ok(Vec::new());
+    }
+    let inner = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .ok_or_else(|| "moves must be a JSON string array".to_string())?;
+    let mut out = Vec::new();
+    for raw in inner.split(',') {
+        let item = raw.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let unquoted = item
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .ok_or_else(|| format!("invalid move token: {item}"))?;
+        out.push(unquoted.to_string());
+    }
+    Ok(out)
+}
+
+#[wasm_bindgen]
+pub struct VyuhaEngine {
+    board: Board,
+    searcher: Searcher,
+}
+
+#[wasm_bindgen]
+impl VyuhaEngine {
+    #[wasm_bindgen(constructor)]
+    pub fn new(hash_mb: usize) -> Self {
+        let _ = vyuha_core::attacks::tables();
+        Self {
+            board: Board::startpos(),
+            searcher: Searcher::new(hash_mb.clamp(1, 64)),
+        }
+    }
+
+    pub fn new_game(&mut self) {
+        self.board = Board::startpos();
+        self.searcher.clear();
+    }
+
+    pub fn clear_search(&mut self) {
+        self.searcher.clear();
+    }
+
+    /// Sets board to `fen` (or `"startpos"`) and replays `moves_json` (JSON array of UCI strings)
+    /// so repetition history matches the UI exactly.
+    pub fn set_position(&mut self, fen: &str, moves_json: &str) -> Result<(), JsValue> {
+        let mut board = if fen == "startpos" || fen.trim().is_empty() {
+            Board::startpos()
+        } else {
+            Board::from_fen(fen).map_err(|e| JsValue::from_str(&e))?
+        };
+        let moves = parse_move_list(moves_json).map_err(|e| JsValue::from_str(&e))?;
+        for mv_str in moves {
+            let mv = Move::from_uci(&board, &mv_str)
+                .ok_or_else(|| JsValue::from_str(&format!("illegal move: {mv_str}")))?;
+            board.make_move(mv);
+        }
+        self.board = board;
+        Ok(())
+    }
+
+    pub fn fen(&self) -> String {
+        self.board.to_fen()
+    }
+
+    pub fn in_check(&self) -> bool {
+        self.board.in_check()
+    }
+
+    pub fn side_to_move(&self) -> String {
+        match self.board.side() {
+            vyuha_core::Color::White => "w".to_string(),
+            vyuha_core::Color::Black => "b".to_string(),
+        }
+    }
+
+    /// Sorted JSON array of all strictly legal UCI moves from the current position.
+    pub fn legal_moves_json(&self) -> String {
+        let mut list = MoveList::new();
+        self.board.generate_legal_moves(&mut list);
+        let mut uci: Vec<String> = list.as_slice().iter().map(|m| format!("\"{}\"", m.to_uci())).collect();
+        uci.sort();
+        format!("[{}]", uci.join(","))
+    }
+
+    /// Returns one of: `"playing"`, `"checkmate"`, `"stalemate"`, `"draw_50"`, `"draw_rep"`, `"draw_material"`.
+    pub fn game_status(&self) -> String {
+        let mut list = MoveList::new();
+        self.board.generate_legal_moves(&mut list);
+        if list.is_empty() {
+            return if self.board.in_check() {
+                "checkmate".to_string()
+            } else {
+                "stalemate".to_string()
+            };
+        }
+        if self.board.is_fifty_move_draw() {
+            return "draw_50".to_string();
+        }
+        if self.board.is_repetition(2) {
+            return "draw_rep".to_string();
+        }
+        if self.board.is_insufficient_material() {
+            return "draw_material".to_string();
+        }
+        "playing".to_string()
+    }
+
+    /// Runs a single search slice up to `depth` and optional `max_nodes` (`0` = unlimited).
+    /// Returns JSON with `bestMove`, `score`, `mate`, `depth`, `seldepth`, `nodes`, `hashfull`, `pv`.
+    pub fn search_step(&mut self, depth: u8, max_nodes: u64) -> String {
+        let limits = SearchLimits {
+            max_depth: Some(depth.max(1)),
+            max_nodes: if max_nodes > 0 { Some(max_nodes) } else { None },
+            ..SearchLimits::default()
+        };
+        let res = self.searcher.search(&mut self.board, &limits);
+        let mate_json = match score_to_mate_moves(res.score) {
+            Some(m) => m.to_string(),
+            None => "null".to_string(),
+        };
+        let pv_json = res
+            .pv
+            .iter()
+            .map(|m| format!("\"{}\"", m.to_uci()))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "{{\"bestMove\":\"{}\",\"score\":{},\"mate\":{},\"depth\":{},\"seldepth\":{},\"nodes\":{},\"hashfull\":{},\"pv\":[{}]}}",
+            res.best_move.to_uci(),
+            res.score,
+            mate_json,
+            res.depth,
+            res.seldepth,
+            res.nodes,
+            res.hashfull,
+            pv_json
+        )
+    }
+
+    /// Exposes Phase 3 tapered HCE breakdown as JSON (White minus Black, centipawns).
+    pub fn eval_breakdown_json(&self) -> String {
+        let bd = evaluate_breakdown(&self.board);
+        format!(
+            "{{\"phase\":{},\"material\":{},\"pst\":{},\"passedPawns\":{},\"pawnStructure\":{},\"bishopPair\":{},\"rookFiles\":{},\"mobility\":{},\"kingSafety\":{},\"tempoWhite\":{},\"totalWhite\":{}}}",
+            bd.phase,
+            bd.material,
+            bd.pst,
+            bd.passed_pawns,
+            bd.pawn_structure,
+            bd.bishop_pair,
+            bd.rook_files,
+            bd.mobility,
+            bd.king_safety,
+            bd.tempo_white,
+            bd.total_white
+        )
+    }
 }
 
 #[cfg(test)]
@@ -16,5 +189,16 @@ mod tests {
     fn wasm_crate_links_search_and_core() {
         assert_eq!(CRATE_NAME, "vyuha-wasm");
         assert!(engine_ready());
+    }
+
+    #[test]
+    fn engine_api_smoke_test() {
+        let mut eng = VyuhaEngine::new(4);
+        eng.set_position("startpos", r#"["e2e4","e7e5","g1f3"]"#).unwrap();
+        assert_eq!(eng.game_status(), "playing");
+        let step = eng.search_step(4, 0);
+        assert!(step.contains("\"bestMove\":\""));
+        let bd = eng.eval_breakdown_json();
+        assert!(bd.contains("\"kingSafety\":"));
     }
 }

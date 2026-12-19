@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 4 — Native UCI & Strength Testing (`vyuha-uci` + `tools/`)
-- **Next Phase:** Phase 5 — WASM & Browser App (`vyuha-wasm` + `web/`)
+- **Completed Phase:** Phase 5 — WASM & Browser App (`vyuha-wasm` + `web/`)
+- **Next Phase:** Phase 6 — 16-Bot Elo Ladder & Calibration
 
 ## Repository Layout
 ```text
@@ -15,8 +15,8 @@ Vyuha/
 │       ├── vyuha-core/             # Bitboards, fancy magic movegen, Zobrist, perft (Phase 1 DONE)
 │       ├── vyuha-search/           # PVS, TT, SEE, LMR, pruning, tapered HCE + EvalBreakdown (Phases 2–3 DONE)
 │       ├── vyuha-uci/              # Threaded UCI protocol, options, bench CLI (Phase 4 DONE)
-│       └── vyuha-wasm/             # cdylib + rlib for single-threaded chunked WASM (scaffold)
-├── web/                            # Next.js 16.5.3 App Router, React 19.3.1, TypeScript, Tailwind 4.3.3
+│       └── vyuha-wasm/             # cdylib + rlib, single-threaded chunked SIMD128 WASM (Phase 5 DONE)
+├── web/                            # Next.js 16.5.3, React 19.3.1, Tailwind 4.3.3, chess.js, custom SVG board (Phase 5 DONE)
 ├── tools/
 │   ├── sprt.sh                     # fastchess SPRT runner (default: tc=10+0.1, concurrency=4)
 │   ├── gauntlet.sh                 # Stockfish UCI_Elo gauntlet runner (1320+)
@@ -44,9 +44,7 @@ Vyuha/
 
 ## Host Baseline
 - Apple M2 (`arm64`), 8 cores (4P + 4E, fanless Air), 8 GiB RAM, ~29 GiB free disk
-- Installed: `rustc 1.98.0`, `cargo`, `node v24.19.0`, `npm`, `git`, `python3`, `Homebrew 7.0.18`, `stockfish 19`, `fastchess alpha 1.8.3` (`tools/bin/fastchess`)
-- Not yet installed (needed later):
-  - Phase 5: `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`), `wasm-pack`
+- Installed: `rustc 1.98.0`, `cargo`, `node v24.19.0`, `npm`, `git`, `python3`, `Homebrew 7.0.18`, `stockfish 19`, `fastchess alpha 1.8.3` (`tools/bin/fastchess`), `wasm32-unknown-unknown`, `wasm-pack 0.15.2`
 
 ## Locked Decisions (Summary — see `docs/ADR.md`)
 - Standard FIDE chess; MIT license; zero GPL deps or chess.com assets
@@ -85,8 +83,18 @@ Vyuha/
 - `tools/sprt.sh` verified with `fastchess` printing real `LLR` verdict (`20` games at `1+0.02`, `LLR: -0.24 (-2.94, 2.94)`).
 - Time-control polish after ultra-bullet check: `Move Overhead` default raised to `20 ms`, hard limit tightened (`2x base`, `3/4 usable`), polling tightened to every `512` nodes.
 
-## Next Step (Phase 5)
-1. Install `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`) and `wasm-pack`.
-2. Build `vyuha-wasm` (single-threaded, `simd128` target feature) with **chunked cancelable search slices** so `Stop`, `Resign`, and `Takeback` stay instant without COOP/COEP headers.
-3. Build `web/` chess UI using `chess.js` v1+ (BSD-2-Clause), `react-chessboard` v5+ (MIT, `"use client"`), and **original SVG piece art** (zero chess.com assets, zero GPL deps), typed Web Worker protocol, clocks, captured pieces, flip, takeback, hint, arrows/highlights, promotion picker, move list navigation, PGN/FEN copy & import, sounds, light/dark themes, responsive mobile layout.
-4. Exit check: full game playable on desktop & mobile widths; 50 random legal-move games confirm `chess.js` and `vyuha-core` agree on legality at every ply.
+## Phase 5 Verified Checks
+- `vyuha-wasm` (`RUSTFLAGS="-C target-feature=+simd128" wasm-pack build --target web --release`): **`vyuha_wasm_bg.wasm = 125 KB`** (single-threaded, zero COOP/COEP headers required).
+- `node tools/parity_test.mjs`: **`50 random legal games (8,823 plies)` — 100% agreement** on legal move set, check, checkmate, stalemate, and threefold repetition between `chess.js` and `vyuha-wasm`.
+- `vyuha-wasm` native smoke test: 2/2 pass.
+- `web/` build: Next.js `16.5.3` static production build clean (`1.56s`), ESLint clean (`0` errors, `0` warnings).
+- Features shipped: original geometric SVG pieces, pointer drag + click moves, legal move dots/rings, last-move & check glow, right-click arrows & square marks, promotion picker, interactive move list (`|< < > >|`), live clocks + increment, captured pieces + material diff, Hint arrow, Undo/Takeback, Flip, Draw, Resign, New Game modal, PGN/FEN copy & import, synthesized Web Audio SFX, dark/light themes, responsive mobile layout.
+
+## Next Step (Phase 6)
+1. Add strength knobs in `vyuha-search`: `max_depth`, `max_nodes`, `eval_noise_cp`, `multipv_count`, `softmax_temperature`, `book_max_ply`, personality style biases.
+2. Build `tools/calibrate.py`:
+   - Calibrate bots `>= 1320` directly vs Stockfish `UCI_Elo` (1320–2800+) via `fastchess` (`CONCURRENCY=4`).
+   - Calibrate bots `< 1320` via internal round-robin anchoring random/depth-1 baselines and calibrated 1320+ anchors (ADR-007).
+   - Output machine-generated `docs/ladder.json` (copied into `web/src/data/ladder.json`).
+3. Create all 16 named bots (250–3200) with avatars, styles, and descriptions in the web Bot Select modal.
+4. Exit check: bots `>= 1320` measure within `±75 Elo` of label vs Stockfish; `docs/ladder.json` generated by script.

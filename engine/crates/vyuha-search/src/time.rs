@@ -1,16 +1,48 @@
 //! Search time manager supporting movetime, increment clocks, movestogo, and Move Overhead.
+//! Includes a zero-dependency `wasm32` clock shim so single-threaded browser builds never panic.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use crate::search::SearchLimits;
 
 pub const MAX_PLY: usize = 128;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug)]
+struct Clock(Instant);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Clock {
+    fn now() -> Self {
+        Self(Instant::now())
+    }
+    fn elapsed_ms(&self) -> u64 {
+        self.0.elapsed().as_millis() as u64
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug)]
+struct Clock;
+
+#[cfg(target_arch = "wasm32")]
+impl Clock {
+    fn now() -> Self {
+        Self
+    }
+    fn elapsed_ms(&self) -> u64 {
+        // Browser Web Worker controls wall-clock budgets via chunked depth/node slices.
+        0
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct TimeManager {
-    start: Instant,
+    start: Clock,
     soft_limit_ms: Option<u64>,
     hard_limit_ms: Option<u64>,
     max_nodes: Option<u64>,
@@ -45,7 +77,7 @@ impl TimeManager {
         };
 
         Self {
-            start: Instant::now(),
+            start: Clock::now(),
             soft_limit_ms,
             hard_limit_ms,
             max_nodes: limits.max_nodes,
@@ -56,7 +88,7 @@ impl TimeManager {
 
     #[inline(always)]
     pub fn elapsed_ms(&self) -> u64 {
-        self.start.elapsed().as_millis() as u64
+        self.start.elapsed_ms()
     }
 
     /// Returns `true` if a completed iteration should stop before starting the next depth.
