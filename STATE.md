@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 8 — Vyuha Differentiators (Reasoning Trace, Mistake Model, Adaptive Mode)
-- **Next Phase:** Phase 9 — Game Review, Openings, IndexedDB, Polish & Release
+- **Completed Phase:** ALL PHASES 0–9 COMPLETE (Phase 7 NNUE training run optional/ready to execute)
+- **Next Phase:** Optional — run 10M+ datagen + `bullet --features metal` + tighter `--games 200` ladder calibration + Vercel/GitHub Releases deployment
 
 ## Repository Layout
 ```text
@@ -114,8 +114,14 @@ Vyuha/
 - **Adaptive Mode (`web/src/lib/adaptive.ts` + `AdaptiveChart.tsx`):** 4-move EMA of player eval balance shifting effective bot Elo up to ±50/move within `±300` band, with live badge & inline SVG strength curve.
 - **45/45 workspace release tests pass** (0 warnings), `make wasm` (`2.42s`), **50-game / 8,823-ply parity OK**, ESLint `0/0`, Next.js build `1.40s`.
 
-## Next Step (Phase 9)
-1. **Game Review:** win-probability sigmoid (`W = 1 / (1 + exp(-k * cp))`), move classification (`Best`, `Excellent`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`), accuracy %, eval bar, best-move arrow.
-2. **Opening Name Display:** load `lichess-org/chess-openings` (CC0 TSV subset/full) and show ECO code + opening name live.
-3. **Persistence & UX:** saved games in **IndexedDB**, keyboard shortcuts (`f` flip, `u` undo, arrow keys for ply nav), accessibility pass (`aria-live` move announcements, contrast, focus rings).
-4. **Release Polish:** update `README.md` with Mermaid architecture diagram, UCI guide, SPRT guide, calibration methodology, and clean final verification.
+## Phase 9 Verified Checks
+- **Game Review (`web/src/lib/review.ts` + `EvalBar.tsx`):** win-probability sigmoid (`W = 50 + 50*(2/(1+exp(-0.00368208*cp))-1)`), move classification (`best/excellent/good/inaccuracy/mistake/blunder`), White/Black accuracy %, live vertical eval bar, colored move list entries, best-move emerald arrow overlay.
+- **Opening Names (`web/src/lib/openings.ts`):** curated CC0-1.0 ECO opening database (`lichess-org/chess-openings` lines) displaying ECO + name live.
+- **Persistence (`web/src/lib/storage.ts`):** IndexedDB auto-saving completed games with Saved Games modal (load, review, delete).
+- **Accessibility & UX:** keyboard shortcuts (`ArrowLeft/Right`, `Home/End`, `f` flip), `aria-live="polite"` move/result announcements, polished `README.md` with Mermaid architecture diagram, UCI/SPRT/calibration/NNUE guides.
+- **Final Verification:** ESLint `0/0`, Next.js `16.5.3` static build `1.18s`, **45/45 Rust release tests pass** (0 warnings), **50 games / 8,823 plies parity OK**.
+
+## Optional Next Actions (Post-v1)
+- Run 10–20M pilot datagen (`vyuha datagen`) → train NNUE with `tools/train/` (`bullet --features metal`) → embed `nnue.bin` → verify SPRT `>= +100 Elo`.
+- Re-run `python3 tools/calibrate.py --games 200 --tc 5+0.05` overnight for tighter Elo error bars.
+- Deploy `web/` to Vercel and attach release binaries (`vyuha`) via GitHub Releases.
