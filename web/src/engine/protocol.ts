@@ -52,10 +52,40 @@ export interface BestMoveMsg {
   pv: string[];
 }
 
+export interface ThreatItem {
+  kind: string;
+  square: string;
+  description: string;
+}
+
+export interface EvalDelta {
+  material: number;
+  pst: number;
+  passedPawns: number;
+  pawnStructure: number;
+  bishopPair: number;
+  rookFiles: number;
+  mobility: number;
+  kingSafety: number;
+  total: number;
+}
+
+export interface ReasoningTrace {
+  bestMove: string;
+  score: number;
+  mate: number | null;
+  planLabel: string;
+  topLines: { move: string; score: number }[];
+  threats: ThreatItem[];
+  evalDelta: EvalDelta;
+  summary: string;
+}
+
 export type WorkerResponse =
   | { type: "ready"; loadMs: number }
   | { type: "error"; message: string }
   | { type: "stopped"; reqId: number }
+  | { type: "trace"; reqId: number; trace: ReasoningTrace }
   | SearchInfoMsg
   | BestMoveMsg;
 
@@ -64,6 +94,14 @@ export type WorkerCommand =
   | { type: "newGame" }
   | { type: "setPosition"; fen: string; moves: string[] }
   | { type: "setStrength"; strength: StrengthConfig }
+  | {
+      type: "explain";
+      reqId: number;
+      fen: string;
+      moves: string[];
+      moveUci: string;
+      depth?: number;
+    }
   | {
       type: "go";
       reqId: number;
@@ -75,5 +113,6 @@ export type WorkerCommand =
       noiseCp?: number;
       multipv?: number;
       tempCp?: number;
+      mistakeElo?: number;
     }
   | { type: "stop" };

@@ -9,6 +9,10 @@ export class VyuhaEngine {
      * Exposes Phase 3 tapered HCE breakdown as JSON (White minus Black, centipawns).
      */
     eval_breakdown_json(): string;
+    /**
+     * Generates a verified ReasoningTrace JSON (`"Why this move?"`) for `move_uci`.
+     */
+    explain_move(fen: string, moves_json: string, move_uci: string, depth: number): string;
     fen(): string;
     /**
      * Returns one of: `"playing"`, `"checkmate"`, `"stalemate"`, `"draw_50"`, `"draw_rep"`, `"draw_material"`.
@@ -22,9 +26,9 @@ export class VyuhaEngine {
     constructor(hash_mb: number);
     new_game(): void;
     /**
-     * Runs a strength-limited move selection using MultiPV + Gaussian noise + softmax sampling.
+     * Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
      */
-    search_limited(max_depth: number, max_nodes: bigint, noise_cp: number, multipv: number, temp_cp: number, seed: bigint): string;
+    search_limited(max_depth: number, max_nodes: bigint, noise_cp: number, multipv: number, temp_cp: number, seed: bigint, mistake_elo: number): string;
     /**
      * Runs a single search slice up to `depth` and optional `max_nodes` (`0` = unlimited).
      * Returns JSON with `bestMove`, `score`, `mate`, `depth`, `seldepth`, `nodes`, `hashfull`, `pv`.
@@ -45,13 +49,14 @@ export interface InitOutput {
     readonly __wbg_vyuhaengine_free: (a: number, b: number) => void;
     readonly vyuhaengine_clear_search: (a: number) => void;
     readonly vyuhaengine_eval_breakdown_json: (a: number) => [number, number];
+    readonly vyuhaengine_explain_move: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly vyuhaengine_fen: (a: number) => [number, number];
     readonly vyuhaengine_game_status: (a: number) => [number, number];
     readonly vyuhaengine_in_check: (a: number) => number;
     readonly vyuhaengine_legal_moves_json: (a: number) => [number, number];
     readonly vyuhaengine_new: (a: number) => number;
     readonly vyuhaengine_new_game: (a: number) => void;
-    readonly vyuhaengine_search_limited: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: bigint) => [number, number];
+    readonly vyuhaengine_search_limited: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: bigint, h: number) => [number, number];
     readonly vyuhaengine_search_step: (a: number, b: number, c: bigint) => [number, number];
     readonly vyuhaengine_set_position: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly vyuhaengine_side_to_move: (a: number) => [number, number];

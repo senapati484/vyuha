@@ -22,12 +22,21 @@ import {
 } from "lucide-react";
 import { Arrow, ChessBoard } from "./ChessBoard";
 import { ChessPiece, PieceCode } from "./pieces";
+import { TracePanel } from "./TracePanel";
+import { AdaptiveChart } from "./AdaptiveChart";
 import {
   LADDER_BOTS,
+  ReasoningTrace,
   SearchInfoMsg,
   StrengthConfig,
   WorkerResponse,
 } from "@/engine/protocol";
+import {
+  AdaptiveState,
+  createAdaptiveState,
+  knobsForAdaptiveElo,
+  stepAdaptiveElo,
+} from "@/lib/adaptive";
 import { playSound } from "@/lib/sounds";
 
 interface TimeControl {
@@ -140,6 +149,11 @@ export function VyuhaApp() {
   const [modalColor, setModalColor] = useState<"w" | "b" | "random">("w");
   const [modalBot, setModalBot] = useState<StrengthConfig>(() => LADDER_BOTS.find((b) => b.id === "ananya") ?? LADDER_BOTS[0]);
   const [modalTc, setModalTc] = useState<TimeControl>(TIME_CONTROLS[4]);
+  const [modalAdaptive, setModalAdaptive] = useState(false);
+
+  const [trace, setTrace] = useState<ReasoningTrace | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [adaptive, setAdaptive] = useState<AdaptiveState>(() => createAdaptiveState(false, 1320));
 
   const [pgnInput, setPgnInput] = useState("");
   const [toast, setToast] = useState<string | null>(null);
@@ -147,11 +161,24 @@ export function VyuhaApp() {
   const workerRef = useRef<Worker | null>(null);
   const reqIdRef = useRef(0);
   const reqPurposeRef = useRef<"bot" | "hint">("bot");
+  const traceReqIdRef = useRef(0);
   const soundRef = useRef(soundOn);
+  const startFenRef = useRef(startFen);
+  const uciMovesRef = useRef(uciMoves);
+  const playerColorRef = useRef(playerColor);
 
   useEffect(() => {
     soundRef.current = soundOn;
   }, [soundOn]);
+  useEffect(() => {
+    startFenRef.current = startFen;
+  }, [startFen]);
+  useEffect(() => {
+    uciMovesRef.current = uciMoves;
+  }, [uciMoves]);
+  useEffect(() => {
+    playerColorRef.current = playerColor;
+  }, [playerColor]);
 
   const flashToast = useCallback((msg: string) => {
     setToast(msg);
@@ -259,6 +286,11 @@ export function VyuhaApp() {
         if (msg.reqId === reqIdRef.current) {
           setLiveInfo(msg);
         }
+      } else if (msg.type === "trace") {
+        if (msg.reqId === traceReqIdRef.current) {
+          setTrace(msg.trace);
+          setTraceLoading(false);
+        }
       } else if (msg.type === "stopped") {
         setThinking(false);
       } else if (msg.type === "bestmove") {
@@ -270,6 +302,23 @@ export function VyuhaApp() {
           setHintArrow({ from: bm.slice(0, 2), to: bm.slice(2, 4), color: "#10b981" });
           flashToast(`Hint: ${bm}`);
         } else {
+          // Request verified reasoning trace for the bot's move before applying.
+          const preMoves = [...uciMovesRef.current];
+          const preFen = startFenRef.current;
+          traceReqIdRef.current += 1;
+          setTraceLoading(true);
+          worker.postMessage({
+            type: "explain",
+            reqId: traceReqIdRef.current,
+            fen: preFen,
+            moves: preMoves,
+            moveUci: bm,
+            depth: 2,
+          });
+          // Update adaptive mode using score from *player's* perspective.
+          const botEdgeCp = msg.mate !== null ? (msg.mate > 0 ? 800 : -800) : msg.score;
+          setAdaptive((prev) => (prev.enabled ? stepAdaptiveElo(prev, -botEdgeCp) : prev));
+
           const from = bm.slice(0, 2);
           const to = bm.slice(2, 4);
           const promo = bm.length > 4 ? bm[4] : undefined;
@@ -295,19 +344,22 @@ export function VyuhaApp() {
     reqIdRef.current += 1;
     reqPurposeRef.current = "bot";
     setThinking(true);
+    const activeElo = adaptive.enabled ? adaptive.currentElo : bot.elo;
+    const activeKnobs = adaptive.enabled ? knobsForAdaptiveElo(activeElo) : bot;
     worker.postMessage({
       type: "go",
       reqId: reqIdRef.current,
       fen: startFen,
       moves: uciMoves,
-      maxDepth: bot.maxDepth,
-      maxNodes: bot.maxNodes,
-      thinkMs: bot.thinkMs,
-      noiseCp: bot.noiseCp,
-      multipv: bot.multipv,
-      tempCp: bot.tempCp,
+      maxDepth: activeKnobs.maxDepth,
+      maxNodes: activeKnobs.maxNodes,
+      thinkMs: activeKnobs.thinkMs,
+      noiseCp: activeKnobs.noiseCp,
+      multipv: activeKnobs.multipv,
+      tempCp: activeKnobs.tempCp,
+      mistakeElo: activeElo < 1900 ? activeElo : 0,
     });
-  }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot]);
+  }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot, adaptive]);
 
   // Clock ticking.
   useEffect(() => {
@@ -345,7 +397,12 @@ export function VyuhaApp() {
     setThinking(false);
   };
 
-  const startNewGame = (colorChoice: "w" | "b" | "random", chosenBot: StrengthConfig, chosenTc: TimeControl) => {
+  const startNewGame = (
+    colorChoice: "w" | "b" | "random",
+    chosenBot: StrengthConfig,
+    chosenTc: TimeControl,
+    enableAdaptive = false
+  ) => {
     stopSearch();
     const resolved: "w" | "b" = colorChoice === "random" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice;
     setPlayerColor(resolved);
@@ -362,6 +419,9 @@ export function VyuhaApp() {
     setGameOverText(null);
     setLiveInfo(null);
     setHintArrow(null);
+    setTrace(null);
+    setTraceLoading(false);
+    setAdaptive(createAdaptiveState(enableAdaptive, chosenBot.elo));
     setShowNewGame(false);
     workerRef.current?.postMessage({ type: "newGame" });
   };
@@ -496,7 +556,7 @@ export function VyuhaApp() {
               <span className="truncate">{isBot ? bot.name : "You"}</span>
               {isBot && (
                 <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                  {bot.elo}
+                  {adaptive.enabled ? `~${adaptive.currentElo}` : bot.elo}
                 </span>
               )}
               {isBot && thinking && isTurn && (
@@ -647,6 +707,33 @@ export function VyuhaApp() {
                 {liveInfo?.pv?.length ? liveInfo.pv.slice(0, 6).join(" ") : "No line yet"}
               </p>
             </div>
+
+            {adaptive.enabled && (
+              <AdaptiveChart
+                history={adaptive.history}
+                minElo={adaptive.minElo}
+                maxElo={adaptive.maxElo}
+              />
+            )}
+
+            <TracePanel
+              trace={trace}
+              loading={traceLoading}
+              canExplain={engineReady && uciMoves.length > 0}
+              onExplainLatest={() => {
+                if (!workerRef.current || uciMoves.length === 0) return;
+                traceReqIdRef.current += 1;
+                setTraceLoading(true);
+                workerRef.current.postMessage({
+                  type: "explain",
+                  reqId: traceReqIdRef.current,
+                  fen: startFen,
+                  moves: uciMoves.slice(0, -1),
+                  moveUci: uciMoves[uciMoves.length - 1],
+                  depth: 2,
+                });
+              }}
+            />
 
             {/* Move List */}
             <div className="flex max-h-64 min-h-40 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
@@ -915,6 +1002,21 @@ export function VyuhaApp() {
                 </div>
               </div>
 
+              <label className="mt-3 flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
+                <span>
+                  <span className="font-semibold">Adaptive Mode</span>
+                  <span className="block text-[10px] opacity-70">
+                    Tracks game flow and shifts bot Elo ±50/move (±300 band)
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={modalAdaptive}
+                  onChange={(e) => setModalAdaptive(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+              </label>
+
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
@@ -925,7 +1027,7 @@ export function VyuhaApp() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startNewGame(modalColor, modalBot, modalTc)}
+                  onClick={() => startNewGame(modalColor, modalBot, modalTc, modalAdaptive)}
                   className="flex-1 rounded-lg bg-emerald-600 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
                 >
                   Play {modalBot.name}

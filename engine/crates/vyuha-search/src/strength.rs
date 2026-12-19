@@ -18,6 +18,7 @@ pub struct StrengthKnobs {
     pub softmax_temp_cp: u32,  // 0 = deterministic argmax
     pub book_max_ply: u8,      // opening book ply depth (reserved for book lookup)
     pub rng_seed: u64,         // deterministic seed when non-zero
+    pub mistake_elo: u16,      // 0 = disabled, <1900 applies human-style blind spots
 }
 
 impl Default for StrengthKnobs {
@@ -36,6 +37,7 @@ impl StrengthKnobs {
             softmax_temp_cp: 0,
             book_max_ply: 0,
             rng_seed: 0,
+            mistake_elo: 0,
         }
     }
 
@@ -44,16 +46,16 @@ impl StrengthKnobs {
     pub fn from_elo(elo: u16) -> Self {
         let e = elo.clamp(250, 3200);
         match e {
-            ..=400 => Self { max_depth: 1, max_nodes: 0, eval_noise_cp: 260, multipv_count: 10, softmax_temp_cp: 220, book_max_ply: 0, rng_seed: 0 },
-            401..=650 => Self { max_depth: 1, max_nodes: 0, eval_noise_cp: 160, multipv_count: 8, softmax_temp_cp: 140, book_max_ply: 2, rng_seed: 0 },
-            651..=900 => Self { max_depth: 2, max_nodes: 0, eval_noise_cp: 110, multipv_count: 6, softmax_temp_cp: 95, book_max_ply: 3, rng_seed: 0 },
-            901..=1150 => Self { max_depth: 2, max_nodes: 0, eval_noise_cp: 65, multipv_count: 5, softmax_temp_cp: 65, book_max_ply: 4, rng_seed: 0 },
-            1151..=1400 => Self { max_depth: 3, max_nodes: 0, eval_noise_cp: 40, multipv_count: 4, softmax_temp_cp: 45, book_max_ply: 6, rng_seed: 0 },
-            1401..=1650 => Self { max_depth: 4, max_nodes: 2_500, eval_noise_cp: 25, multipv_count: 3, softmax_temp_cp: 30, book_max_ply: 8, rng_seed: 0 },
-            1651..=1900 => Self { max_depth: 5, max_nodes: 8_000, eval_noise_cp: 15, multipv_count: 3, softmax_temp_cp: 20, book_max_ply: 8, rng_seed: 0 },
-            1901..=2150 => Self { max_depth: 6, max_nodes: 28_000, eval_noise_cp: 8, multipv_count: 2, softmax_temp_cp: 12, book_max_ply: 10, rng_seed: 0 },
-            2151..=2450 => Self { max_depth: 8, max_nodes: 100_000, eval_noise_cp: 0, multipv_count: 1, softmax_temp_cp: 0, book_max_ply: 12, rng_seed: 0 },
-            2451..=2800 => Self { max_depth: 10, max_nodes: 350_000, eval_noise_cp: 0, multipv_count: 1, softmax_temp_cp: 0, book_max_ply: 14, rng_seed: 0 },
+            ..=400 => Self { max_depth: 1, max_nodes: 0, eval_noise_cp: 260, multipv_count: 10, softmax_temp_cp: 220, book_max_ply: 0, rng_seed: 0, mistake_elo: e },
+            401..=650 => Self { max_depth: 1, max_nodes: 0, eval_noise_cp: 160, multipv_count: 8, softmax_temp_cp: 140, book_max_ply: 2, rng_seed: 0, mistake_elo: e },
+            651..=900 => Self { max_depth: 2, max_nodes: 0, eval_noise_cp: 110, multipv_count: 6, softmax_temp_cp: 95, book_max_ply: 3, rng_seed: 0, mistake_elo: e },
+            901..=1150 => Self { max_depth: 2, max_nodes: 0, eval_noise_cp: 65, multipv_count: 5, softmax_temp_cp: 65, book_max_ply: 4, rng_seed: 0, mistake_elo: e },
+            1151..=1400 => Self { max_depth: 3, max_nodes: 0, eval_noise_cp: 40, multipv_count: 4, softmax_temp_cp: 45, book_max_ply: 6, rng_seed: 0, mistake_elo: e },
+            1401..=1650 => Self { max_depth: 4, max_nodes: 2_500, eval_noise_cp: 25, multipv_count: 3, softmax_temp_cp: 30, book_max_ply: 8, rng_seed: 0, mistake_elo: e },
+            1651..=1900 => Self { max_depth: 5, max_nodes: 8_000, eval_noise_cp: 15, multipv_count: 3, softmax_temp_cp: 20, book_max_ply: 8, rng_seed: 0, mistake_elo: 0 },
+            1901..=2150 => Self { max_depth: 6, max_nodes: 28_000, eval_noise_cp: 8, multipv_count: 2, softmax_temp_cp: 12, book_max_ply: 10, rng_seed: 0, mistake_elo: 0 },
+            2151..=2450 => Self { max_depth: 8, max_nodes: 100_000, eval_noise_cp: 0, multipv_count: 1, softmax_temp_cp: 0, book_max_ply: 12, rng_seed: 0, mistake_elo: 0 },
+            2451..=2800 => Self { max_depth: 10, max_nodes: 350_000, eval_noise_cp: 0, multipv_count: 1, softmax_temp_cp: 0, book_max_ply: 14, rng_seed: 0, mistake_elo: 0 },
             _ => Self::full_strength(),
         }
     }
@@ -238,8 +240,13 @@ pub fn search_with_strength(
     } else {
         board.hash() ^ (board.fullmove() as u64).wrapping_mul(0x9E37_79B9)
     };
+    let effective_candidates = if knobs.mistake_elo > 0 && knobs.mistake_elo < 1900 {
+        crate::mistake::apply_mistake_model(board, &candidates, knobs.mistake_elo, seed)
+    } else {
+        candidates
+    };
     let picked = sample_candidate(
-        &candidates,
+        &effective_candidates,
         knobs.multipv_count,
         knobs.eval_noise_cp,
         knobs.softmax_temp_cp,

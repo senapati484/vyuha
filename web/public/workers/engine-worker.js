@@ -48,6 +48,17 @@ self.onmessage = async (event) => {
       return;
     }
 
+    if (msg.type === "explain") {
+      const raw = engine.explain_move(
+        msg.fen,
+        JSON.stringify(msg.moves || []),
+        msg.moveUci,
+        msg.depth || 2
+      );
+      self.postMessage({ type: "trace", reqId: msg.reqId, trace: JSON.parse(raw) });
+      return;
+    }
+
     if (msg.type === "go") {
       cancelRequested = false;
       const reqId = msg.reqId;
@@ -60,10 +71,11 @@ self.onmessage = async (event) => {
       const noiseCp = msg.noiseCp || 0;
       const multipv = msg.multipv || 1;
       const tempCp = msg.tempCp || 0;
+      const mistakeElo = msg.mistakeElo || 0;
       const startTime = performance.now();
 
-      // Use MultiPV + noise + softmax weakening for human-scaled lower-Elo bots.
-      if (multipv > 1 || noiseCp > 0 || tempCp > 0) {
+      // Use MultiPV + noise + blind-spot model + softmax weakening for lower-Elo bots.
+      if (multipv > 1 || noiseCp > 0 || tempCp > 0 || mistakeElo > 0) {
         setTimeout(() => {
           if (cancelRequested || activeReqId !== reqId) return;
           const seed = BigInt(Math.floor(Math.random() * 1e12) + Date.now());
@@ -73,7 +85,8 @@ self.onmessage = async (event) => {
             noiseCp,
             multipv,
             tempCp,
-            seed
+            seed,
+            mistakeElo
           );
           const res = JSON.parse(raw);
           const elapsedMs = Math.max(1, performance.now() - startTime);

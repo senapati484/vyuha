@@ -6,8 +6,8 @@
 
 use vyuha_core::{Board, Move, MoveList};
 use vyuha_search::{
-    evaluate_breakdown, score_to_mate_moves, search_with_strength, SearchLimits, Searcher,
-    StrengthKnobs,
+    evaluate_breakdown, generate_trace, score_to_mate_moves, search_with_strength, SearchLimits,
+    Searcher, StrengthKnobs,
 };
 use wasm_bindgen::prelude::*;
 
@@ -164,7 +164,7 @@ impl VyuhaEngine {
         )
     }
 
-    /// Runs a strength-limited move selection using MultiPV + Gaussian noise + softmax sampling.
+    /// Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
     pub fn search_limited(
         &mut self,
         max_depth: u8,
@@ -173,6 +173,7 @@ impl VyuhaEngine {
         multipv: usize,
         temp_cp: u32,
         seed: u64,
+        mistake_elo: u16,
     ) -> String {
         let knobs = StrengthKnobs {
             max_depth,
@@ -182,6 +183,7 @@ impl VyuhaEngine {
             softmax_temp_cp: temp_cp,
             book_max_ply: 0,
             rng_seed: seed,
+            mistake_elo,
         };
         let limits = SearchLimits {
             max_depth: if max_depth > 0 { Some(max_depth) } else { None },
@@ -210,6 +212,25 @@ impl VyuhaEngine {
             res.hashfull,
             pv_json
         )
+    }
+
+    /// Generates a verified ReasoningTrace JSON (`"Why this move?"`) for `move_uci`.
+    pub fn explain_move(&mut self, fen: &str, moves_json: &str, move_uci: &str, depth: u8) -> Result<String, JsValue> {
+        let mut board = if fen == "startpos" || fen.trim().is_empty() {
+            Board::startpos()
+        } else {
+            Board::from_fen(fen).map_err(|e| JsValue::from_str(&e))?
+        };
+        let moves = parse_move_list(moves_json).map_err(|e| JsValue::from_str(&e))?;
+        for mv_str in moves {
+            let mv = Move::from_uci(&board, &mv_str)
+                .ok_or_else(|| JsValue::from_str(&format!("illegal move: {mv_str}")))?;
+            board.make_move(mv);
+        }
+        let target = Move::from_uci(&board, move_uci)
+            .ok_or_else(|| JsValue::from_str(&format!("illegal target move: {move_uci}")))?;
+        let trace = generate_trace(&mut self.searcher, &mut board, target, depth.clamp(1, 3));
+        Ok(trace.to_json())
     }
 
     /// Exposes Phase 3 tapered HCE breakdown as JSON (White minus Black, centipawns).

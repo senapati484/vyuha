@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 7 — NNUE Runtime, Datagen & `bullet` Trainer Ready (pilot training run optional/user-triggered)
-- **Next Phase:** Phase 8 — Vyuha Differentiators (Reasoning Trace, Mistake Model, Adaptive Mode)
+- **Completed Phase:** Phase 8 — Vyuha Differentiators (Reasoning Trace, Mistake Model, Adaptive Mode)
+- **Next Phase:** Phase 9 — Game Review, Openings, IndexedDB, Polish & Release
 
 ## Repository Layout
 ```text
@@ -108,8 +108,14 @@ Vyuha/
 - `tools/train/` (`vyuha-trainer`) configured for `bullet --features metal` / `cuda` strictly from random weights (see `tools/train/README.md`).
 - **Pending long compute step (optional when ready):** run 10–20M pilot datagen → `bullet --features metal` → copy `quantised.bin` to `engine/crates/vyuha-search/nnue.bin` → verify SPRT `>= +100 Elo` → re-calibrate `docs/ladder.json`.
 
-## Next Step (Phase 8)
-Build the three features that make Vyuha unique:
-1. **(A) Reasoning Trace (`"Why this move?"`)** — JSON returning top 3 lines, tactical threats (hanging pieces via SEE, forks, pins, discovered attacks, mate threats), term-by-term `EvalBreakdown` deltas before/after move, and plan label; offline template narrator + opt-in local-only API narration.
-2. **(B) Human-style Mistake Model (< 1900)** — tactical blind spots (long-range captures, quiet replies after captures, discovered attacks, back-rank checks, forks) masking root candidates with Elo-tied probability; samples from plausible top-N moves.
-3. **(C) Adaptive Mode** — EMA of centipawn loss/eval advantage over last 3–5 moves adjusting effective Elo up to ±50/move within user's band, with post-game strength chart.
+## Phase 8 Verified Checks
+- **Reasoning Trace (`vyuha-search::trace` + WASM `explain_move` + `TracePanel.tsx`):** returns top 3 lines, verified tactical threats (check, mate, back-rank check, discovered/double check, fork, pin, SEE hanging pieces), exact before/after HCE `EvalBreakdown` deltas, rule-derived plan label, and offline plain-English template summary.
+- **Human-Style Mistake Model (`vyuha-search::mistake`):** masks long-range captures, knight forks, discovered checks, and back-rank checks for bots `< 1900` Elo with smooth linear taper to zero at 1900+, sanity-capped to plausible top-N moves.
+- **Adaptive Mode (`web/src/lib/adaptive.ts` + `AdaptiveChart.tsx`):** 4-move EMA of player eval balance shifting effective bot Elo up to ±50/move within `±300` band, with live badge & inline SVG strength curve.
+- **45/45 workspace release tests pass** (0 warnings), `make wasm` (`2.42s`), **50-game / 8,823-ply parity OK**, ESLint `0/0`, Next.js build `1.40s`.
+
+## Next Step (Phase 9)
+1. **Game Review:** win-probability sigmoid (`W = 1 / (1 + exp(-k * cp))`), move classification (`Best`, `Excellent`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`), accuracy %, eval bar, best-move arrow.
+2. **Opening Name Display:** load `lichess-org/chess-openings` (CC0 TSV subset/full) and show ECO code + opening name live.
+3. **Persistence & UX:** saved games in **IndexedDB**, keyboard shortcuts (`f` flip, `u` undo, arrow keys for ply nav), accessibility pass (`aria-live` move announcements, contrast, focus rings).
+4. **Release Polish:** update `README.md` with Mermaid architecture diagram, UCI guide, SPRT guide, calibration methodology, and clean final verification.

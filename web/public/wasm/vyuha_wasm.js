@@ -31,6 +31,47 @@ export class VyuhaEngine {
         }
     }
     /**
+     * Generates a verified ReasoningTrace JSON (`"Why this move?"`) for `move_uci`.
+     * @param {string} fen
+     * @param {string} moves_json
+     * @param {string} move_uci
+     * @param {number} depth
+     * @returns {string}
+     */
+    explain_move(fen, moves_json, move_uci, depth) {
+        let deferred6_0;
+        let deferred6_1;
+        try {
+            const val4 = +depth;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passStringToWasm0(fen, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(moves_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(move_uci, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.vyuhaengine_explain_move(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+            var ptr5 = ret[0];
+            var len5 = ret[1];
+            if (ret[3]) {
+                ptr5 = 0; len5 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred6_0 = ptr5;
+            deferred6_1 = len5;
+            return getStringFromWasm0(ptr5, len5);
+        } finally {
+            wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+        }
+    }
+    /**
      * @returns {string}
      */
     fen() {
@@ -97,20 +138,21 @@ export class VyuhaEngine {
         wasm.vyuhaengine_new_game(this.__wbg_ptr);
     }
     /**
-     * Runs a strength-limited move selection using MultiPV + Gaussian noise + softmax sampling.
+     * Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
      * @param {number} max_depth
      * @param {bigint} max_nodes
      * @param {number} noise_cp
      * @param {number} multipv
      * @param {number} temp_cp
      * @param {bigint} seed
+     * @param {number} mistake_elo
      * @returns {string}
      */
-    search_limited(max_depth, max_nodes, noise_cp, multipv, temp_cp, seed) {
+    search_limited(max_depth, max_nodes, noise_cp, multipv, temp_cp, seed, mistake_elo) {
         let deferred1_0;
         let deferred1_1;
         try {
-            const ret = wasm.vyuhaengine_search_limited(this.__wbg_ptr, max_depth, max_nodes, noise_cp, multipv, temp_cp, seed);
+            const ret = wasm.vyuhaengine_search_limited(this.__wbg_ptr, max_depth, max_nodes, noise_cp, multipv, temp_cp, seed, mistake_elo);
             deferred1_0 = ret[0];
             deferred1_1 = ret[1];
             return getStringFromWasm0(ret[0], ret[1]);
