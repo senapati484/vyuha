@@ -327,62 +327,69 @@ export async function joinQuickMatch(
 
     for (const opp of candidates) {
       const oppRef = ref(fb.db, `matchmaking/${tcKey}/${opp.uid}`);
-      const tentativeGameId = push(ref(fb.db, "games")).key!;
+      const gameRef = push(ref(fb.db, "games"));
+      const tentativeGameId = gameRef.key!;
+      const oppSeat: SeatInfo = {
+        uid: opp.uid,
+        displayName: opp.displayName,
+        photoURL: opp.photoURL ?? null,
+        rating: opp.rating,
+        connected: true,
+      };
+      const mySeat: SeatInfo = {
+        uid: profile.uid,
+        displayName: profile.displayName,
+        photoURL: profile.photoURL ?? null,
+        rating: myRating,
+        connected: true,
+      };
+      const creatorIsWhite = Math.random() < 0.5;
+
+      // Create the game record BEFORE claiming the opponent's queue entry so the
+      // opponent's onValue listener never opens a gameId that does not exist yet.
+      await set(gameRef, {
+        mode: "online",
+        status: "active",
+        tcKey,
+        baseSec,
+        incSec,
+        createdAt: serverTimestamp(),
+        startedAt: serverTimestamp(),
+        finishedAt: null,
+        createdBy: profile.uid,
+        white: creatorIsWhite ? mySeat : oppSeat,
+        black: creatorIsWhite ? oppSeat : mySeat,
+        startFen: "startpos",
+        fen: new Chess().fen(),
+        turn: "w",
+        ply: 0,
+        lastMove: null,
+        lastMoveSan: null,
+        lastMoveAt: serverTimestamp(),
+        whiteMs: baseSec * 1000,
+        blackMs: baseSec * 1000,
+        drawOfferBy: null,
+        rematchBy: null,
+        rematchGameId: null,
+        result: null,
+        resultReason: null,
+        winnerUid: null,
+        ratingApplied: false,
+      });
+
       const tx = await runTransaction(oppRef, (cur: QueueEntry | null) => {
         if (!cur || cur.matchedGameId) return; // abort if already claimed
         return { ...cur, matchedGameId: tentativeGameId };
       });
       if (tx.committed) {
-        const oppSeat: SeatInfo = {
-          uid: opp.uid,
-          displayName: opp.displayName,
-          photoURL: opp.photoURL ?? null,
-          rating: opp.rating,
-          connected: true,
-        };
-        const mySeat: SeatInfo = {
-          uid: profile.uid,
-          displayName: profile.displayName,
-          photoURL: profile.photoURL ?? null,
-          rating: myRating,
-          connected: true,
-        };
-        const creatorIsWhite = Math.random() < 0.5;
-        await set(ref(fb.db, `games/${tentativeGameId}`), {
-          mode: "online",
-          status: "active",
-          tcKey,
-          baseSec,
-          incSec,
-          createdAt: serverTimestamp(),
-          startedAt: serverTimestamp(),
-          finishedAt: null,
-          createdBy: profile.uid,
-          white: creatorIsWhite ? mySeat : oppSeat,
-          black: creatorIsWhite ? oppSeat : mySeat,
-          startFen: "startpos",
-          fen: new Chess().fen(),
-          turn: "w",
-          ply: 0,
-          lastMove: null,
-          lastMoveSan: null,
-          lastMoveAt: serverTimestamp(),
-          whiteMs: baseSec * 1000,
-          blackMs: baseSec * 1000,
-          drawOfferBy: null,
-          rematchBy: null,
-          rematchGameId: null,
-          result: null,
-          resultReason: null,
-          winnerUid: null,
-          ratingApplied: false,
-        });
         await updatePresenceStatus(profile.uid, "playing");
         onMatched(tentativeGameId);
         return async () => {
           await remove(myEntryRef).catch(() => {});
         };
       }
+      // Opponent was claimed by someone else — clean up our tentative room.
+      await remove(gameRef).catch(() => {});
     }
   }
 
