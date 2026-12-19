@@ -117,7 +117,7 @@ export function PlayBotsPanel({
       </div>
 
       {/* Collapsible 5-Tier Bot Avatar Grids */}
-      <div className="flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+      <div className="flex-1 space-y-1.5 overflow-y-auto p-0.5">
         {BOT_TIERS.map((tier) => {
           const bots = LADDER_BOTS.filter((b) => tier.match(b.elo));
           const isOpen = openTiers.has(tier.id);
@@ -151,7 +151,7 @@ export function PlayBotsPanel({
                         onClick={() => onSelectBot(b)}
                         className={`btn-tactile flex flex-col items-center gap-1 rounded-xl p-1.5 transition-colors ${
                           active
-                            ? "bg-emerald-500/15 ring-2 ring-emerald-500"
+                            ? "bg-emerald-500/15 ring-2 ring-inset ring-emerald-500"
                             : "hover:bg-[var(--surface-subtle)]"
                         }`}
                       >
@@ -245,7 +245,7 @@ export function PlayBotsPanel({
                 aria-label={c === "w" ? "White" : c === "b" ? "Black" : "Random"}
                 className={`btn-tactile flex h-7 w-7 items-center justify-center rounded-lg ${
                   color === c
-                    ? "bg-[var(--surface-elevated)] ring-2 ring-emerald-500"
+                    ? "bg-[var(--surface-elevated)] ring-2 ring-inset ring-emerald-500"
                     : "opacity-65 hover:opacity-100"
                 }`}
               >

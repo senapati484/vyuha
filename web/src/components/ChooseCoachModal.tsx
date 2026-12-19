@@ -116,7 +116,7 @@ export function ChooseCoachModal({
                 key={coach.id}
                 type="button"
                 onClick={() => handlePreviewClick(coach)}
-                className={`btn-tactile flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-center transition-colors ${
+                className={`btn-tactile flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-center ring-inset transition-colors ${
                   active
                     ? "bg-emerald-500/12 ring-2 ring-emerald-500"
                     : "bg-[var(--surface-subtle)]/50 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"

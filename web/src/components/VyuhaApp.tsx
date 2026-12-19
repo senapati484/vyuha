@@ -2997,7 +2997,7 @@ export function VyuhaApp() {
                     onSend={(text) => sendChatMessage(onlineGame.id, profile, text)}
                   />
                 ) : (
-                  <div className="flex-1 overflow-y-auto pr-0.5">
+                  <div className="flex-1 overflow-y-auto p-0.5">
                     <TracePanel
                       trace={trace}
                       loading={traceLoading}
@@ -3021,7 +3021,7 @@ export function VyuhaApp() {
               )}
 
               {activeTab === "review" && (
-                <div className="anim-panel-reveal flex flex-1 flex-col gap-3 overflow-y-auto pr-0.5 text-xs">
+                <div className="anim-panel-reveal flex flex-1 flex-col gap-3 overflow-y-auto p-0.5 text-xs">
                   {reviewProgress ? (
                     <div className="space-y-2 rounded-xl bg-[var(--surface-subtle)] p-4 text-center">
                       <p className="font-semibold">Analyzing game…</p>
@@ -3183,7 +3183,7 @@ export function VyuhaApp() {
                                 key={p.ply}
                                 type="button"
                                 onClick={() => setViewPly(p.ply)}
-                                className={`btn-tactile flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left ring-1 ${
+                                className={`btn-tactile flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left ring-1 ring-inset ${
                                   viewPly === p.ply
                                     ? "bg-emerald-500/10 ring-emerald-500/40"
                                     : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"

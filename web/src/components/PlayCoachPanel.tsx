@@ -51,7 +51,7 @@ export function PlayCoachPanel({
   onExplain,
 }: PlayCoachPanelProps) {
   return (
-    <div className="anim-panel-reveal flex flex-1 flex-col gap-3 overflow-y-auto">
+    <div className="anim-panel-reveal flex flex-1 flex-col gap-3 overflow-y-auto p-0.5">
       {/* Header */}
       <div className="flex items-center justify-between">
         <button
@@ -132,7 +132,7 @@ export function PlayCoachPanel({
                   aria-label={c === "w" ? "White" : c === "b" ? "Black" : "Random"}
                   className={`btn-tactile flex h-8 w-8 items-center justify-center rounded-lg ${
                     color === c
-                      ? "bg-[var(--surface-elevated)] ring-2 ring-emerald-500"
+                      ? "bg-[var(--surface-elevated)] ring-2 ring-inset ring-emerald-500"
                       : "opacity-70 hover:opacity-100"
                   }`}
                 >
@@ -158,7 +158,7 @@ export function PlayCoachPanel({
                   key={lvl.id}
                   type="button"
                   onClick={() => onLevel(lvl.id)}
-                  className={`btn-tactile block w-full rounded-xl p-3 text-left transition-colors ${
+                  className={`btn-tactile block w-full rounded-xl p-3 text-left ring-inset transition-colors ${
                     sel
                       ? "bg-emerald-500/12 ring-2 ring-emerald-500"
                       : "bg-[var(--surface-subtle)]/55 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"

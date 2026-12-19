@@ -211,7 +211,7 @@ export function NewGameModal({
                     onClick={() => onBot(b)}
                     className={`btn-tactile flex items-start gap-2.5 rounded-xl p-2.5 text-left text-xs transition-colors ${
                       selected
-                        ? "bg-emerald-500/10 ring-2 ring-emerald-500"
+                        ? "bg-emerald-500/10 ring-2 ring-inset ring-emerald-500"
                         : "bg-[var(--surface-subtle)]/65 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                     }`}
                   >

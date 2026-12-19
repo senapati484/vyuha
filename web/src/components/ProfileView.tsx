@@ -957,7 +957,7 @@ export function ProfileView({
                     className={`btn-tactile rounded-lg px-2.5 py-1.5 capitalize ${
                       filter === f
                         ? "bg-emerald-600 text-white shadow-sm"
-                        : "bg-[var(--surface-panel)] text-slate-600 ring-1 ring-[var(--border-hairline)] hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                        : "bg-[var(--surface-panel)] text-slate-600 ring-1 ring-inset ring-[var(--border-hairline)] hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
                     }`}
                   >
                     {f}{" "}

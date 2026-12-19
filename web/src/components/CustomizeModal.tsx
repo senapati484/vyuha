@@ -137,7 +137,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
         </div>
 
         {/* Main Split: Controls + Live 3x3 Preview */}
-        <div className="mt-4 grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-y-auto sm:grid-cols-[1fr_224px]">
+        <div className="-mx-1 mt-3 grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-y-auto px-1 py-1.5 sm:grid-cols-[1fr_224px]">
           <div className="space-y-3">
             {tab === "boards" && (
               <div className="space-y-4">
@@ -150,10 +150,10 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                         key={id}
                         type="button"
                         onClick={() => onChange({ boardTheme: id })}
-                        className={`btn-tactile relative flex flex-col items-center gap-1.5 rounded-xl p-2 ring-1 transition-colors ${
+                        className={`btn-tactile relative flex flex-col items-center gap-1.5 rounded-xl p-2 ring-inset transition-colors ${
                           active
                             ? "bg-emerald-500/10 ring-2 ring-emerald-500"
-                            : "bg-[var(--surface-subtle)]/40 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                            : "bg-[var(--surface-subtle)]/40 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                         }`}
                       >
                         <span className="relative grid h-12 w-12 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
@@ -170,7 +170,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                         </span>
                         <span className="text-[11px] font-semibold">{t.label}</span>
                         {active && (
-                          <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                          <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
                             <Check className="h-2.5 w-2.5" />
                           </span>
                         )}
@@ -191,10 +191,10 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                           key={fin.id}
                           type="button"
                           onClick={() => onChange({ boardFinish: fin.id })}
-                          className={`btn-tactile rounded-xl px-2.5 py-2 text-left ring-1 transition-colors ${
+                          className={`btn-tactile rounded-xl px-2.5 py-2 text-left ring-inset transition-colors ${
                             active
                               ? "bg-emerald-500/10 ring-2 ring-emerald-500"
-                              : "bg-[var(--surface-subtle)]/45 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                              : "bg-[var(--surface-subtle)]/45 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                           }`}
                         >
                           <div className="text-xs font-bold">{fin.label}</div>
@@ -218,10 +218,10 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                       key={set.id}
                       type="button"
                       onClick={() => onChange({ pieceSet: set.id })}
-                      className={`btn-tactile flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left ring-1 transition-colors ${
+                      className={`btn-tactile flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left ring-inset transition-colors ${
                         active
                           ? "bg-emerald-500/10 ring-2 ring-emerald-500"
-                          : "bg-[var(--surface-subtle)]/40 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                          : "bg-[var(--surface-subtle)]/40 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                       }`}
                     >
                       <div className="min-w-0">
