@@ -38,3 +38,4 @@ tools/results/
 
 # fastchess auto-generated recovery config
 /config.json
+engine/config.json
