@@ -217,6 +217,9 @@ export function VyuhaApp() {
   const sanMovesRef = useRef(sanMoves);
   const fensRef = useRef(fens);
   const adaptiveRef = useRef(adaptive);
+  const tcRef = useRef(tc);
+  const botDelayTimerRef = useRef<number | null>(null);
+  const lastPlayerMoveAtRef = useRef<number>(0);
   const activeTabRef = useRef(activeTab);
   const moveListScrollRef = useRef<HTMLDivElement>(null);
 
@@ -243,6 +246,9 @@ export function VyuhaApp() {
   useEffect(() => {
     adaptiveRef.current = adaptive;
   }, [adaptive]);
+  useEffect(() => {
+    tcRef.current = tc;
+  }, [tc]);
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
@@ -389,8 +395,12 @@ export function VyuhaApp() {
         else setBlackSec((s) => s + tc.incSec);
       }
 
-      // Align sound cue lightly with landing beat of piece glide.
-      const soundDelay = animModeRef.current === "normal" ? 85 : animModeRef.current === "snappy" ? 40 : 0;
+      if (!isBot) {
+        lastPlayerMoveAtRef.current = performance.now();
+      }
+
+      // Align sound cue with landing beat of piece glide (normal 260ms, snappy 130ms, off 0ms).
+      const soundDelay = animModeRef.current === "normal" ? 190 : animModeRef.current === "snappy" ? 90 : 0;
       const emitSound = (kind: Parameters<typeof playSound>[0]) => {
         if (soundDelay === 0) playSound(kind, soundRef.current);
         else setTimeout(() => playSound(kind, soundRef.current), soundDelay);
@@ -597,13 +607,48 @@ export function VyuhaApp() {
           const from = bm.slice(0, 2);
           const to = bm.slice(2, 4);
           const promo = bm.length > 4 ? bm[4] : undefined;
-          applyRef.current(from, to, promo, true);
+
+          // Pace bot replies so your own piece finishes landing before the bot picks up & glides its piece.
+          const curTc = tcRef.current;
+          const minThinkBeat =
+            curTc.baseSec === 0
+              ? 420
+              : curTc.baseSec <= 60
+              ? 140
+              : curTc.baseSec <= 180
+              ? 280
+              : 420;
+          const sincePlayer =
+            lastPlayerMoveAtRef.current > 0 ? performance.now() - lastPlayerMoveAtRef.current : 200;
+          const waitMs =
+            animModeRef.current === "off" ? 0 : Math.max(0, Math.round(minThinkBeat - sincePlayer));
+
+          if (botDelayTimerRef.current !== null) {
+            window.clearTimeout(botDelayTimerRef.current);
+            botDelayTimerRef.current = null;
+          }
+
+          if (waitMs > 0) {
+            setThinking(true);
+            const expectedReqId = msg.reqId;
+            botDelayTimerRef.current = window.setTimeout(() => {
+              botDelayTimerRef.current = null;
+              if (reqIdRef.current !== expectedReqId) return;
+              applyRef.current(from, to, promo, true);
+            }, waitMs);
+          } else {
+            applyRef.current(from, to, promo, true);
+          }
         }
       }
     };
 
     worker.postMessage({ type: "init" });
     return () => {
+      if (botDelayTimerRef.current !== null) {
+        window.clearTimeout(botDelayTimerRef.current);
+        botDelayTimerRef.current = null;
+      }
       worker.terminate();
       workerRef.current = null;
     };
@@ -674,6 +719,10 @@ export function VyuhaApp() {
   }, [isGameActive, tc.baseSec, uciMoves.length, chessNow]);
 
   const stopSearch = useCallback(() => {
+    if (botDelayTimerRef.current !== null) {
+      window.clearTimeout(botDelayTimerRef.current);
+      botDelayTimerRef.current = null;
+    }
     reqIdRef.current += 1;
     reviewStateRef.current = null;
     setReviewProgress(null);
@@ -689,6 +738,7 @@ export function VyuhaApp() {
       enableAdaptive = false
     ) => {
       stopSearch();
+      lastPlayerMoveAtRef.current = 0;
       const resolved: "w" | "b" = colorChoice === "random" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice;
       setPlayerColor(resolved);
       setOrientation(resolved);

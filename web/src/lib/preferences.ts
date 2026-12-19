@@ -44,8 +44,8 @@ export const BOARD_THEMES: Record<BoardThemeId, BoardTheme> = {
 };
 
 export const ANIM_DURATION_MS: Record<AnimMode, number> = {
-  normal: 170,
-  snappy: 85,
+  normal: 260,
+  snappy: 130,
   off: 0,
 };
 

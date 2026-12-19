@@ -136,6 +136,11 @@ Vyuha/
   - Added cohesive `--surface-elevated` token, recessed segmented controls across `NewGameModal` (`Play as` with mini King piece icons + `Time control`), `SettingsPopover` (`Move animation`), and the right sidebar tabs, reserving solid emerald strictly for the primary CTA.
   - Added bot strength tier filters (`All` / `Beginner` / `Club` / `Master`) with Elo tier dots in `NewGameModal`, subtle ambient radial arena wash + framed board bezel in `VyuhaApp`, calmer active-turn clock ring (pulsing red `< 20s`), thinking pulse dot on the engine bar, review classification dots directly inside `Moves`, and keyboard shortcut keycap hints (`H`, `U`, `F`) in the empty move state.
   - Verified: `detect.mjs` `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static build `2.5s`.
+- **Bot Piece Movement & Flight Arc Upgrade (`ChessBoard.tsx`, `VyuhaApp.tsx`, `globals.css`, `preferences.ts`):**
+  - Added natural bot reply pacing (`420ms` rapid/unlimited, `280ms` blitz, `140ms` bullet, subtracting actual search time and cancelled cleanly on `stopSearch`/unmount) so the player's piece always finishes landing before the bot lifts and glides its piece.
+  - Upgraded piece glide timing (`normal 260ms`, `snappy 130ms`, `off 0ms`) with landing-beat sound sync (`190ms` / `90ms` / `0ms`).
+  - Added GPU `piece-glide-lift` and higher-arc **`piece-knight-hop`** keyframes (knights visibly leap with deeper floating shadow), departure origin fade ring (`anim-depart-fade`), touchdown landing ripple (`anim-land-ring`, amber on capture), `prefers-reduced-motion` coverage, and board-flip snap guard so flipping orientation never launches all 32 pieces across the board.
+  - Verified: `detect.mjs` `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static build `2.1s`.
 
 ## Optional Next Actions (Post-v1)
 - Run 10–20M pilot datagen (`vyuha datagen`) → train NNUE with `tools/train/` (`bullet --features metal`) → embed `nnue.bin` → verify SPRT `>= +100 Elo`.
