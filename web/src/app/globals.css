@@ -3,16 +3,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-mark: var(--font-yatra), var(--font-bricolage), sans-serif;
 }
 
 :root {
   color-scheme: light;
-  --surface-canvas: #f5f4f0;
-  --surface-panel: #ffffff;
-  --surface-subtle: #eeede8;
-  --border-hairline: rgba(15, 23, 42, 0.09);
+  --surface-canvas: #f3f1eb;
+  --surface-panel: #fdfcf9;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #e9e6de;
+  --border-hairline: rgba(15, 23, 42, 0.1);
   --accent-jade: #0d7a5f;
   --accent-jade-hover: #0a634d;
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
@@ -21,12 +23,50 @@
 
 .dark {
   color-scheme: dark;
-  --surface-canvas: #0b0f17;
-  --surface-panel: #121826;
-  --surface-subtle: #182032;
-  --border-hairline: rgba(255, 255, 255, 0.08);
+  --surface-canvas: #090d14;
+  --surface-panel: #111724;
+  --surface-elevated: #1c273c;
+  --surface-subtle: #161f30;
+  --border-hairline: rgba(255, 255, 255, 0.085);
   --accent-jade: #10b981;
   --accent-jade-hover: #34d399;
+}
+
+.font-mark {
+  font-family: var(--font-mark);
+}
+
+.vyuha-arena {
+  background-image: radial-gradient(
+    900px 520px at 32% 18%,
+    rgba(13, 122, 95, 0.055),
+    transparent 68%
+  );
+}
+
+.dark .vyuha-arena {
+  background-image: radial-gradient(
+    900px 520px at 32% 18%,
+    rgba(16, 185, 129, 0.065),
+    transparent 68%
+  );
+}
+
+.kbd-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.14);
 }
 
 /* Browser surfaces themed to palette */

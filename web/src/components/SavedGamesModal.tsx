@@ -49,9 +49,16 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
       aria-modal="true"
       aria-label="Saved games"
     >
-      <div className="anim-modal-in flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-white/10 dark:bg-[#121826]">
+      <div className="anim-modal-in flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.7)]">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight">Saved Games</h2>
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-xl font-bold tracking-[-0.02em]">Saved Games</h2>
+            {games.length > 0 && (
+              <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                {games.length}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             aria-label="Close"

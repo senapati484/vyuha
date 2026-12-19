@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
+import { ChessPiece } from "./pieces";
 import { LADDER_BOTS, StrengthConfig } from "@/engine/protocol";
 
 export interface TimeControl {
@@ -18,6 +19,21 @@ export const TIME_CONTROLS: TimeControl[] = [
   { label: "10+0", baseSec: 600, incSec: 0 },
   { label: "15+10", baseSec: 900, incSec: 10 },
 ];
+
+type BotTier = "all" | "beginner" | "club" | "master";
+
+const TIERS: Array<{ id: BotTier; label: string; match: (elo: number) => boolean }> = [
+  { id: "all", label: "All", match: () => true },
+  { id: "beginner", label: "Beginner", match: (e) => e < 1000 },
+  { id: "club", label: "Club", match: (e) => e >= 1000 && e < 1800 },
+  { id: "master", label: "Master", match: (e) => e >= 1800 },
+];
+
+function tierDotColor(elo: number): string {
+  if (elo < 1000) return "bg-emerald-500";
+  if (elo < 1800) return "bg-sky-500";
+  return "bg-violet-400";
+}
 
 interface NewGameModalProps {
   open: boolean;
@@ -46,6 +62,8 @@ export function NewGameModal({
   onClose,
   onStart,
 }: NewGameModalProps) {
+  const [tier, setTier] = useState<BotTier>("all");
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -55,6 +73,11 @@ export function NewGameModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  const filteredBots = useMemo(() => {
+    const def = TIERS.find((t) => t.id === tier) ?? TIERS[0];
+    return LADDER_BOTS.filter((b) => def.match(b.elo));
+  }, [tier]);
+
   if (!open) return null;
 
   return (
@@ -62,116 +85,174 @@ export function NewGameModal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label="Start new game"
     >
-      <div className="anim-modal-in flex max-h-[88vh] w-full max-w-lg flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-white/10 dark:bg-[#121826]">
+      <div className="anim-modal-in flex max-h-[88vh] w-full max-w-[540px] flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.7)]">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight">New Game</h2>
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="text-xl font-bold tracking-[-0.02em]">New Game</h2>
+            <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+              {LADDER_BOTS.length} bots
+            </span>
+          </div>
           <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="btn-tactile rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-white/10"
+            className="btn-tactile rounded-lg p-1.5 text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
+        {/* Play as — unified recessed segmented control with piece icons */}
         <div className="mt-4">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Play as</p>
-          <div className="mt-1.5 grid grid-cols-3 gap-2">
-            {(["w", "random", "b"] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => onColor(c)}
-                className={`btn-tactile rounded-lg py-2 text-sm font-medium ring-1 ${
-                  color === c
-                    ? "bg-emerald-600 text-white ring-emerald-600"
-                    : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
-                }`}
-              >
-                {c === "w" ? "White" : c === "b" ? "Black" : "Random"}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-4">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Time control</p>
-          <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-            {TIME_CONTROLS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => onTc(preset)}
-                className={`btn-tactile rounded-lg py-1.5 font-mono text-xs font-medium ring-1 tabular-nums ${
-                  tc.label === preset.label
-                    ? "bg-emerald-600 text-white ring-emerald-600"
-                    : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-4 flex min-h-0 flex-1 flex-col">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Opponent ({LADDER_BOTS.length} calibrated bots)
-          </p>
-          <div className="relative mt-1.5 min-h-0 flex-1">
-            <div className="grid max-h-64 grid-cols-1 gap-1.5 overflow-y-auto p-0.5 pb-4 pr-1.5 sm:grid-cols-2">
-              {LADDER_BOTS.map((b) => (
+          <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Play as</p>
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
+            {(
+              [
+                { id: "w", label: "White" },
+                { id: "random", label: "Random" },
+                { id: "b", label: "Black" },
+              ] as const
+            ).map((opt) => {
+              const active = color === opt.id;
+              return (
                 <button
-                  key={b.id}
+                  key={opt.id}
                   type="button"
-                  onClick={() => onBot(b)}
-                  className={`btn-tactile flex items-start gap-2.5 rounded-xl p-2 text-left text-xs ring-1 ${
-                    bot.id === b.id
-                      ? "bg-emerald-50 ring-2 ring-emerald-600 dark:bg-emerald-500/15 dark:ring-emerald-500"
-                      : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
+                  onClick={() => onColor(opt.id)}
+                  className={`btn-tactile flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    active
+                      ? "bg-[var(--surface-elevated)] text-slate-900 shadow-sm ring-1 ring-black/5 dark:text-white dark:ring-white/10"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                   }`}
                 >
-                  <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white shadow-sm ring-1 ring-inset ring-black/15"
-                    style={{ backgroundColor: b.accent }}
+                  {opt.id === "w" && <ChessPiece code="wk" className="h-4 w-4" />}
+                  {opt.id === "b" && <ChessPiece code="bk" onDark className="h-4 w-4" />}
+                  {opt.id === "random" && (
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20 dark:ring-white/25"
+                      style={{
+                        background: "linear-gradient(135deg, #fbf7ee 50%, #1c2836 50%)",
+                      }}
+                    />
+                  )}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Time control — matching segmented control */}
+        <div className="mt-3.5">
+          <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Time control</p>
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1 sm:grid-cols-6">
+            {TIME_CONTROLS.map((preset) => {
+              const active = tc.label === preset.label;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => onTc(preset)}
+                  className={`btn-tactile rounded-lg py-1.5 font-mono text-[11px] font-semibold tabular-nums transition-colors ${
+                    active
+                      ? "bg-[var(--surface-elevated)] text-slate-900 shadow-sm ring-1 ring-black/5 dark:text-white dark:ring-white/10"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Opponent selector with tier filter pills */}
+        <div className="mt-4 flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Opponent</p>
+            <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5 text-[11px] font-semibold">
+              {TIERS.map((t) => {
+                const active = tier === t.id;
+                const count = LADDER_BOTS.filter((b) => t.match(b.elo)).length;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTier(t.id)}
+                    className={`btn-tactile rounded-md px-2 py-0.5 transition-colors ${
+                      active
+                        ? "bg-[var(--surface-elevated)] text-slate-900 shadow-sm dark:text-white"
+                        : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
                   >
-                    {b.avatar}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-1 font-semibold">
-                      <span className="truncate">{b.name}</span>
-                      <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] tabular-nums dark:bg-white/10">
-                        {b.elo}
+                    {t.label}
+                    {active && <span className="ml-1 font-mono text-[10px] opacity-60">{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="relative mt-2 min-h-0 flex-1">
+            <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto p-1 pb-5 pr-1.5 sm:grid-cols-2">
+              {filteredBots.map((b) => {
+                const selected = bot.id === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => onBot(b)}
+                    className={`btn-tactile flex items-start gap-2.5 rounded-xl p-2.5 text-left text-xs transition-colors ${
+                      selected
+                        ? "bg-emerald-500/10 ring-2 ring-emerald-500"
+                        : "bg-[var(--surface-subtle)]/65 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                    }`}
+                  >
+                    <span
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold tracking-tight text-white shadow-sm ring-1 ring-inset ring-white/15"
+                      style={{ backgroundColor: b.accent }}
+                    >
+                      {b.avatar}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-1.5">
+                        <span className="truncate text-[13px] font-bold tracking-[-0.01em]">{b.name}</span>
+                        <span className="flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums dark:bg-white/10">
+                          <span className={`h-1.5 w-1.5 rounded-full ${tierDotColor(b.elo)}`} />
+                          {b.elo}
+                        </span>
+                      </span>
+                      <span className="block text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {b.style}
+                      </span>
+                      <span className="mt-0.5 block line-clamp-2 text-[10.5px] leading-snug text-slate-600 dark:text-slate-400">
+                        {b.description}
                       </span>
                     </span>
-                    <span className="block text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                      {b.style}
-                    </span>
-                    <span className="mt-0.5 block line-clamp-2 text-[10px] text-slate-600 dark:text-slate-400">
-                      {b.description}
-                    </span>
-                  </span>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-white to-transparent dark:from-[#121826]"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-[var(--surface-panel)] to-transparent"
             />
           </div>
         </div>
 
-        <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-xs dark:border-white/10">
+        {/* Adaptive strength switch */}
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)]/50 px-3 py-2.5 text-xs">
           <div className="min-w-0">
             <p className="font-semibold">Adaptive strength</p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Adjusts bot Elo up to ±50/move within ±300 of {bot.elo}
+              Tunes Elo up to ±50/move within ±300 of {bot.elo}
             </p>
           </div>
           <button
@@ -196,16 +277,16 @@ export function NewGameModal({
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile flex-1 rounded-xl bg-slate-100 py-2.5 text-sm font-medium hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15"
+            className="btn-tactile flex-1 rounded-xl bg-[var(--surface-subtle)] py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-white/10"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onStart}
-            className="btn-tactile flex-1 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+            className="btn-tactile flex-[1.35] rounded-xl bg-emerald-600 py-2.5 text-sm font-bold tracking-[-0.01em] text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.75)] hover:bg-emerald-500"
           >
-            Play {bot.name}
+            Play {bot.name} · {bot.elo}
           </button>
         </div>
       </div>

@@ -39,7 +39,7 @@ export function SettingsPopover({ open, prefs, onChange, onClose }: SettingsPopo
       ref={ref}
       role="dialog"
       aria-label="Board and interface settings"
-      className="anim-modal-in fixed right-3 top-14 z-50 w-64 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xl dark:border-white/10 dark:bg-[#141c2c]"
+      className="anim-modal-in fixed right-3 top-14 z-50 w-64 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-[0_22px_50px_-16px_rgba(0,0,0,0.65)]"
     >
       <div className="space-y-3.5 text-xs">
         {/* Board Theme */}
@@ -76,7 +76,7 @@ export function SettingsPopover({ open, prefs, onChange, onClose }: SettingsPopo
         {/* Piece Animation Speed */}
         <div>
           <p className="mb-1.5 font-semibold text-slate-700 dark:text-slate-200">Move animation</p>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
             {(
               [
                 ["normal", "Normal"],
@@ -88,10 +88,10 @@ export function SettingsPopover({ open, prefs, onChange, onClose }: SettingsPopo
                 key={mode}
                 type="button"
                 onClick={() => onChange({ animMode: mode })}
-                className={`btn-tactile rounded-lg py-1.5 font-medium ring-1 ${
+                className={`btn-tactile rounded-lg py-1.5 text-[11px] font-semibold transition-colors ${
                   prefs.animMode === mode
-                    ? "bg-emerald-600 text-white ring-emerald-600"
-                    : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
+                    ? "bg-[var(--surface-elevated)] text-slate-900 shadow-sm ring-1 ring-black/5 dark:text-white dark:ring-white/10"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 }`}
               >
                 {label}
