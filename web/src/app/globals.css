@@ -342,31 +342,76 @@ input:focus-visible,
   transform: scale(0.96);
 }
 
-/* Procedural board material finishes (zero raster downloads) */
+/* Procedural board material finishes (zero raster downloads, visibly tactile) */
 .board-finish-wood {
   background-image:
     repeating-linear-gradient(
-      90deg,
-      rgba(255, 232, 198, 0.045) 0px,
-      rgba(255, 232, 198, 0.045) 2px,
-      transparent 2px,
-      transparent 7px
+      180deg,
+      rgba(56, 30, 12, 0.14) 0px,
+      rgba(56, 30, 12, 0.04) 2px,
+      rgba(255, 224, 178, 0.12) 4px,
+      transparent 7px,
+      rgba(48, 24, 8, 0.12) 11px
     ),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.014 0.16' numOctaves='3' seed='7'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)' opacity='0.22'/%3E%3C/svg%3E");
-  mix-blend-mode: soft-light;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.18' numOctaves='4' seed='7'/%3E%3CfeColorMatrix type='matrix' values='0.35 0 0 0 0.25 0.24 0 0 0 0.15 0.14 0 0 0 0.06 0 0 0 0.52 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  mix-blend-mode: multiply;
+  opacity: 0.72;
 }
 
 .board-finish-marble {
   background-image:
-    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.2), transparent 52%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.018 0.011' numOctaves='4' seed='19'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)' opacity='0.26'/%3E%3C/svg%3E");
-  mix-blend-mode: overlay;
+    linear-gradient(128deg, rgba(255, 255, 255, 0.28) 0%, transparent 32%, rgba(255, 255, 255, 0.22) 55%, transparent 78%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='280'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.014 0.022' numOctaves='5' seed='19'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.9 -0.6 -0.3 0.28 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+  background-size: cover, 280px 280px;
+  mix-blend-mode: soft-light;
+  opacity: 0.92;
 }
 
 .board-finish-glass {
   background-image:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 42%, rgba(255, 255, 255, 0.14) 100%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.22) 68%, rgba(255, 255, 255, 0.05) 100%),
+    linear-gradient(rgba(255, 255, 255, 0.28) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.28) 1px, transparent 1px);
+  background-size: 100% 100%, 12.5% 12.5%, 12.5% 12.5%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
+}
+
+.board-finish-linen {
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.14) 0px, rgba(255, 255, 255, 0.14) 1px, rgba(0, 0, 0, 0.08) 1px, rgba(0, 0, 0, 0.08) 3px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.12) 0px, rgba(255, 255, 255, 0.12) 1px, rgba(0, 0, 0, 0.08) 1px, rgba(0, 0, 0, 0.08) 3px);
+  mix-blend-mode: overlay;
+  opacity: 0.78;
+}
+
+.board-finish-carbon {
+  background-image:
+    linear-gradient(45deg, rgba(0, 0, 0, 0.26) 25%, transparent 25%, transparent 75%, rgba(0, 0, 0, 0.26) 75%),
+    linear-gradient(45deg, rgba(0, 0, 0, 0.22) 25%, rgba(255, 255, 255, 0.1) 25%, rgba(255, 255, 255, 0.1) 75%, rgba(0, 0, 0, 0.22) 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
+  opacity: 0.62;
+}
+
+.board-finish-stone {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' seed='42'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)' opacity='0.34'/%3E%3C/svg%3E"),
+    linear-gradient(rgba(0, 0, 0, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.16) 1px, transparent 1px);
+  background-size: 180px 180px, 12.5% 12.5%, 12.5% 12.5%;
+  mix-blend-mode: overlay;
+  opacity: 0.85;
+}
+
+.board-finish-parchment {
+  background-image:
+    radial-gradient(circle at 50% 50%, transparent 45%, rgba(78, 42, 16, 0.28) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.06 0.08' numOctaves='4' seed='11'/%3E%3CfeColorMatrix type='matrix' values='0.5 0 0 0 0.2 0.35 0 0 0 0.12 0.15 0 0 0 0.04 0 0 0 0.32 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E"),
+    linear-gradient(rgba(68, 36, 16, 0.18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(68, 36, 16, 0.18) 1px, transparent 1px);
+  background-size: 100% 100%, 220px 220px, 12.5% 12.5%, 12.5% 12.5%;
+  mix-blend-mode: multiply;
+  opacity: 0.85;
 }
 
 @keyframes major-shockwave {

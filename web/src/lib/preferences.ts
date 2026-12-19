@@ -8,9 +8,25 @@ export type BoardThemeId =
   | "dusk"
   | "espresso"
   | "manuscript"
-  | "obsidian";
+  | "obsidian"
+  | "tournament"
+  | "ocean"
+  | "coral"
+  | "birch"
+  | "emerald"
+  | "mahogany"
+  | "indigo"
+  | "charcoal";
 
-export type BoardFinish = "clean" | "wood" | "marble" | "glass";
+export type BoardFinish =
+  | "clean"
+  | "wood"
+  | "marble"
+  | "glass"
+  | "linen"
+  | "carbon"
+  | "stone"
+  | "parchment";
 
 export type PieceSetId =
   | "chaturanga"
@@ -107,6 +123,78 @@ export const BOARD_THEMES: Record<BoardThemeId, BoardTheme> = {
     lastDark: "#4e7a6d",
     select: "rgba(16, 185, 129, 0.42)",
   },
+  tournament: {
+    id: "tournament",
+    label: "Club",
+    light: "#f0f0e4",
+    dark: "#4e7c44",
+    lastLight: "#f4ec84",
+    lastDark: "#a8be4c",
+    select: "rgba(250, 204, 21, 0.42)",
+  },
+  ocean: {
+    id: "ocean",
+    label: "Ocean",
+    light: "#e1eef2",
+    dark: "#3c6e84",
+    lastLight: "#bfe3d6",
+    lastDark: "#539a93",
+    select: "rgba(14, 165, 233, 0.38)",
+  },
+  coral: {
+    id: "coral",
+    label: "Coral",
+    light: "#f7e8e3",
+    dark: "#b6645e",
+    lastLight: "#f2d68a",
+    lastDark: "#c99b56",
+    select: "rgba(244, 63, 94, 0.36)",
+  },
+  birch: {
+    id: "birch",
+    label: "Birch",
+    light: "#f3ebdc",
+    dark: "#9c8469",
+    lastLight: "#ead388",
+    lastDark: "#b59d58",
+    select: "rgba(217, 119, 6, 0.34)",
+  },
+  emerald: {
+    id: "emerald",
+    label: "Emerald",
+    light: "#e8f1eb",
+    dark: "#286452",
+    lastLight: "#d8df7e",
+    lastDark: "#6a9e52",
+    select: "rgba(16, 185, 129, 0.44)",
+  },
+  mahogany: {
+    id: "mahogany",
+    label: "Mahogany",
+    light: "#efd8be",
+    dark: "#722f2c",
+    lastLight: "#eccb7a",
+    lastDark: "#a86b38",
+    select: "rgba(234, 88, 12, 0.38)",
+  },
+  indigo: {
+    id: "indigo",
+    label: "Indigo",
+    light: "#e2e7f4",
+    dark: "#3e4b7a",
+    lastLight: "#c8d78e",
+    lastDark: "#657da0",
+    select: "rgba(99, 102, 241, 0.42)",
+  },
+  charcoal: {
+    id: "charcoal",
+    label: "Graphite",
+    light: "#dcdad5",
+    dark: "#4a4e54",
+    lastLight: "#d8d182",
+    lastDark: "#7b8058",
+    select: "rgba(16, 185, 129, 0.4)",
+  },
 };
 
 export interface BoardFinishMeta {
@@ -116,10 +204,14 @@ export interface BoardFinishMeta {
 }
 
 export const BOARD_FINISHES: BoardFinishMeta[] = [
-  { id: "clean", label: "Clean", tagline: "Matte classic" },
-  { id: "wood", label: "Wood", tagline: "Fine grain" },
+  { id: "clean", label: "Clean", tagline: "Matte flat" },
+  { id: "wood", label: "Wood", tagline: "Walnut grain" },
   { id: "marble", label: "Marble", tagline: "Veined stone" },
-  { id: "glass", label: "Glass", tagline: "Frosted sheen" },
+  { id: "glass", label: "Glass", tagline: "Frosted tiles" },
+  { id: "linen", label: "Linen", tagline: "Woven cloth" },
+  { id: "carbon", label: "Carbon", tagline: "Twill weave" },
+  { id: "stone", label: "Granite", tagline: "Speckled rock" },
+  { id: "parchment", label: "Parchment", tagline: "Inked paper" },
 ];
 
 export interface PieceSetMeta {
@@ -189,7 +281,16 @@ const VALID_PIECE_SETS = new Set<PieceSetId>([
   "fantasy",
 ]);
 
-const VALID_FINISHES = new Set<BoardFinish>(["clean", "wood", "marble", "glass"]);
+const VALID_FINISHES = new Set<BoardFinish>([
+  "clean",
+  "wood",
+  "marble",
+  "glass",
+  "linen",
+  "carbon",
+  "stone",
+  "parchment",
+]);
 const VALID_BLINDFOLD = new Set<BlindfoldMode>(["off", "discs", "full"]);
 
 export function loadPreferences(): UiPreferences {

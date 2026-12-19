@@ -699,13 +699,7 @@ export function ChessBoard({
   };
 
   const finishOverlayClass =
-    boardFinish === "wood"
-      ? "board-finish-wood"
-      : boardFinish === "marble"
-      ? "board-finish-marble"
-      : boardFinish === "glass"
-      ? "board-finish-glass"
-      : "";
+    boardFinish === "clean" ? "" : `board-finish-${boardFinish}`;
 
   const boardSurface = (
     <div

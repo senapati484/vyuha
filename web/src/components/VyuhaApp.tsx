@@ -2405,11 +2405,17 @@ export function VyuhaApp() {
               <div
                 className={`relative flex-1 rounded-2xl p-1.5 transition-colors ${
                   prefs.boardFinish === "wood"
-                    ? "bg-[#71492f] shadow-[0_24px_54px_-20px_rgba(32,16,6,0.68)] ring-1 ring-amber-200/20"
-                    : prefs.boardFinish === "marble"
+                    ? "bg-[#6b442a] shadow-[0_24px_54px_-20px_rgba(32,16,6,0.68)] ring-1 ring-amber-200/25"
+                    : prefs.boardFinish === "marble" || prefs.boardFinish === "stone"
                     ? "bg-[#cbd5e1] shadow-[0_24px_54px_-20px_rgba(15,23,42,0.52)] ring-1 ring-white/40 dark:bg-[#1f2937] dark:ring-white/15"
                     : prefs.boardFinish === "glass"
-                    ? "bg-white/20 shadow-[0_24px_60px_-20px_rgba(16,185,129,0.22)] ring-1 ring-white/35 backdrop-blur-md dark:bg-white/[0.06] dark:ring-white/20"
+                    ? "bg-white/25 shadow-[0_24px_60px_-20px_rgba(16,185,129,0.22)] ring-1 ring-white/40 backdrop-blur-md dark:bg-white/[0.07] dark:ring-white/25"
+                    : prefs.boardFinish === "carbon"
+                    ? "bg-[#1a1f28] shadow-[0_24px_56px_-18px_rgba(0,0,0,0.75)] ring-1 ring-white/15"
+                    : prefs.boardFinish === "parchment"
+                    ? "bg-[#8a5d3b] shadow-[0_24px_54px_-20px_rgba(68,38,14,0.55)] ring-1 ring-amber-100/25"
+                    : prefs.boardFinish === "linen"
+                    ? "bg-[#d4cbb8] shadow-[0_22px_50px_-22px_rgba(0,0,0,0.4)] ring-1 ring-black/15 dark:bg-[#1b2230] dark:ring-white/10"
                     : "bg-[#e3dfd4] shadow-[0_22px_50px_-22px_rgba(0,0,0,0.42)] ring-1 ring-black/10 dark:bg-[#0e1522] dark:shadow-[0_26px_60px_-22px_rgba(0,0,0,0.78)] dark:ring-white/10"
                 }`}
               >

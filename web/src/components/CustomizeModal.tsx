@@ -94,7 +94,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
       aria-modal="true"
       aria-label="Board and pieces customizer"
     >
-      <div className="anim-modal-in flex max-h-[88vh] w-full max-w-[660px] flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.72)]">
+      <div className="anim-modal-in flex max-h-[88vh] w-full max-w-[720px] flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.72)]">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[-0.02em]">Board &amp; Pieces</h2>
@@ -140,50 +140,55 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
         <div className="-mx-1 mt-3 grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-y-auto px-1 py-1.5 sm:grid-cols-[1fr_224px]">
           <div className="space-y-3">
             {tab === "boards" && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((id) => {
-                    const t = BOARD_THEMES[id];
-                    const active = prefs.boardTheme === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => onChange({ boardTheme: id })}
-                        className={`btn-tactile relative flex flex-col items-center gap-1.5 rounded-xl p-2 ring-inset transition-colors ${
-                          active
-                            ? "bg-emerald-500/10 ring-2 ring-emerald-500"
-                            : "bg-[var(--surface-subtle)]/40 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
-                        }`}
-                      >
-                        <span className="relative grid h-12 w-12 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
-                          {prefs.boardFinish !== "clean" && (
-                            <span
-                              aria-hidden="true"
-                              className={`pointer-events-none absolute inset-0 board-finish-${prefs.boardFinish}`}
-                            />
-                          )}
-                          <span style={{ backgroundColor: t.light }} />
-                          <span style={{ backgroundColor: t.dark }} />
-                          <span style={{ backgroundColor: t.dark }} />
-                          <span style={{ backgroundColor: t.light }} />
-                        </span>
-                        <span className="text-[11px] font-semibold">{t.label}</span>
-                        {active && (
-                          <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
-                            <Check className="h-2.5 w-2.5" />
+              <div className="space-y-3.5">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Themes ({Object.keys(BOARD_THEMES).length})
+                  </p>
+                  <div className="-mx-0.5 grid max-h-[208px] grid-cols-2 gap-2 overflow-y-auto px-0.5 py-0.5 sm:grid-cols-4">
+                    {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((id) => {
+                      const t = BOARD_THEMES[id];
+                      const active = prefs.boardTheme === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => onChange({ boardTheme: id })}
+                          className={`btn-tactile relative flex flex-col items-center gap-1 rounded-xl p-2 ring-inset transition-colors ${
+                            active
+                              ? "bg-emerald-500/10 ring-2 ring-emerald-500"
+                              : "bg-[var(--surface-subtle)]/40 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                          }`}
+                        >
+                          <span className="relative grid h-11 w-11 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
+                            {prefs.boardFinish !== "clean" && (
+                              <span
+                                aria-hidden="true"
+                                className={`pointer-events-none absolute inset-0 board-finish-${prefs.boardFinish}`}
+                              />
+                            )}
+                            <span style={{ backgroundColor: t.light }} />
+                            <span style={{ backgroundColor: t.dark }} />
+                            <span style={{ backgroundColor: t.dark }} />
+                            <span style={{ backgroundColor: t.light }} />
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                          <span className="text-[10.5px] font-semibold">{t.label}</span>
+                          {active && (
+                            <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div>
                   <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Surface finish
+                    Surface texture ({BOARD_FINISHES.length})
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-2 md:grid-cols-4">
                     {BOARD_FINISHES.map((fin) => {
                       const active = prefs.boardFinish === fin.id;
                       return (
@@ -191,16 +196,32 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                           key={fin.id}
                           type="button"
                           onClick={() => onChange({ boardFinish: fin.id })}
-                          className={`btn-tactile rounded-xl px-2.5 py-2 text-left ring-inset transition-colors ${
+                          className={`btn-tactile flex items-center gap-2 rounded-xl p-1.5 text-left ring-inset transition-colors ${
                             active
                               ? "bg-emerald-500/10 ring-2 ring-emerald-500"
                               : "bg-[var(--surface-subtle)]/45 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                           }`}
                         >
-                          <div className="text-xs font-bold">{fin.label}</div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {fin.tagline}
-                          </div>
+                          <span className="relative grid h-8 w-8 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-md ring-1 ring-black/15">
+                            {fin.id !== "clean" && (
+                              <span
+                                aria-hidden="true"
+                                className={`pointer-events-none absolute inset-0 board-finish-${fin.id}`}
+                              />
+                            )}
+                            <span style={{ backgroundColor: theme.light }} />
+                            <span style={{ backgroundColor: theme.dark }} />
+                            <span style={{ backgroundColor: theme.dark }} />
+                            <span style={{ backgroundColor: theme.light }} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-[11px] font-bold leading-tight">
+                              {fin.label}
+                            </span>
+                            <span className="block truncate text-[9.5px] text-slate-500 dark:text-slate-400">
+                              {fin.tagline}
+                            </span>
+                          </span>
                         </button>
                       );
                     })}
