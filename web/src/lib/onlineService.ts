@@ -1,0 +1,866 @@
+"use client";
+
+import { Chess } from "chess.js";
+import { User, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
+import {
+  DataSnapshot,
+  get,
+  limitToLast,
+  onDisconnect,
+  onValue,
+  orderByChild,
+  push,
+  query,
+  ref,
+  remove,
+  runTransaction,
+  serverTimestamp,
+  set,
+  update,
+} from "firebase/database";
+import { getFirebaseClient } from "./firebase";
+import { lookupOpening } from "./openings";
+import {
+  ChatMessage,
+  CloudSavedGame,
+  LeaderboardEntry,
+  OnlineGame,
+  OnlineResult,
+  QueueEntry,
+  RatingCategory,
+  SeatInfo,
+  UserProfile,
+  categoryForTimeControl,
+  computeEloDelta,
+  tcKeyFor,
+} from "./onlineTypes";
+
+function sanitizeHandle(name: string, uid: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "")
+    .slice(0, 16);
+  const suffix = uid.slice(0, 4).toLowerCase().replace(/[^a-z0-9]/g, "x");
+  const base = cleaned.length >= 3 ? cleaned : `player_${suffix}`;
+  return `${base}_${suffix}`.slice(0, 24);
+}
+
+function generateInviteCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+export async function signInWithGoogle(): Promise<UserProfile> {
+  const fb = getFirebaseClient();
+  if (!fb) throw new Error("Firebase is not configured yet.");
+  const cred = await signInWithPopup(fb.auth, fb.googleProvider);
+  return ensureUserProfile(cred.user);
+}
+
+export async function signOutUser(uid?: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  if (uid) {
+    try {
+      await update(ref(fb.db, `presence/${uid}`), {
+        online: false,
+        status: "idle",
+        lastSeen: serverTimestamp(),
+      });
+    } catch {
+      // Ignore presence cleanup errors on sign out.
+    }
+  }
+  await signOut(fb.auth);
+}
+
+export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) {
+    cb(null);
+    return () => {};
+  }
+  return onAuthStateChanged(fb.auth, cb);
+}
+
+export async function ensureUserProfile(user: User): Promise<UserProfile> {
+  const fb = getFirebaseClient();
+  if (!fb) throw new Error("Firebase is not configured yet.");
+  const userRef = ref(fb.db, `users/${user.uid}`);
+  const snap = await get(userRef);
+  const safeName = (user.displayName?.trim() || "Player").slice(0, 40);
+
+  if (snap.exists()) {
+    const existing = snap.val() as Omit<UserProfile, "uid">;
+    const updatedPatch = {
+      displayName: existing.displayName || safeName,
+      photoURL: user.photoURL ?? existing.photoURL ?? null,
+      lastSeen: serverTimestamp(),
+    };
+    await update(userRef, updatedPatch);
+    return {
+      uid: user.uid,
+      ...existing,
+      displayName: updatedPatch.displayName,
+      photoURL: updatedPatch.photoURL,
+      lastSeen: Date.now(),
+    };
+  }
+
+  const handle = sanitizeHandle(safeName, user.uid);
+  const profileData = {
+    displayName: safeName,
+    photoURL: user.photoURL ?? null,
+    handle,
+    createdAt: serverTimestamp(),
+    lastSeen: serverTimestamp(),
+    ratings: { bullet: 1200, blitz: 1200, rapid: 1200 },
+    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 },
+  };
+  await set(userRef, profileData);
+  try {
+    await set(ref(fb.db, `usernames/${handle}`), user.uid);
+  } catch {
+    // Non-fatal if handle already taken.
+  }
+
+  return {
+    uid: user.uid,
+    displayName: safeName,
+    photoURL: user.photoURL ?? null,
+    handle,
+    createdAt: Date.now(),
+    lastSeen: Date.now(),
+    ratings: { bullet: 1200, blitz: 1200, rapid: 1200 },
+    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 },
+  };
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  cb: (profile: UserProfile | null) => void
+): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  return onValue(ref(fb.db, `users/${uid}`), (snap) => {
+    if (!snap.exists()) {
+      cb(null);
+      return;
+    }
+    cb({ uid, ...(snap.val() as Omit<UserProfile, "uid">) });
+  });
+}
+
+export function subscribeServerTimeOffset(cb: (offsetMs: number) => void): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  return onValue(ref(fb.db, ".info/serverTimeOffset"), (snap) => {
+    cb(Number(snap.val() ?? 0));
+  });
+}
+
+export function startPresence(profile: UserProfile, status: "idle" | "searching" | "playing" = "idle"): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  const presRef = ref(fb.db, `presence/${profile.uid}`);
+  const connRef = ref(fb.db, ".info/connected");
+
+  const unsub = onValue(connRef, (snap) => {
+    if (snap.val() !== true) return;
+    void onDisconnect(presRef).set({
+      online: false,
+      displayName: profile.displayName,
+      rapid: profile.ratings.rapid,
+      status: "idle",
+      lastSeen: serverTimestamp(),
+    });
+    void set(presRef, {
+      online: true,
+      displayName: profile.displayName,
+      rapid: profile.ratings.rapid,
+      status,
+      lastSeen: serverTimestamp(),
+    });
+  });
+
+  return () => unsub();
+}
+
+export function subscribeOnlineCount(cb: (count: number) => void): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  return onValue(ref(fb.db, "presence"), (snap) => {
+    if (!snap.exists()) {
+      cb(0);
+      return;
+    }
+    let count = 0;
+    snap.forEach((child) => {
+      if (child.val()?.online === true) count += 1;
+    });
+    cb(count);
+  });
+}
+
+export async function updatePresenceStatus(
+  uid: string,
+  status: "idle" | "searching" | "playing"
+): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  try {
+    await update(ref(fb.db, `presence/${uid}`), {
+      status,
+      lastSeen: serverTimestamp(),
+    });
+  } catch {
+    // Ignore transient network errors.
+  }
+}
+
+export function subscribeOpponentPresence(
+  opponentUid: string,
+  cb: (online: boolean) => void
+): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  return onValue(ref(fb.db, `presence/${opponentUid}/online`), (snap) => {
+    cb(snap.val() === true);
+  });
+}
+
+async function createGameRecord(
+  creator: UserProfile,
+  opponent: SeatInfo | null,
+  mode: "online" | "invite",
+  baseSec: number,
+  incSec: number,
+  creatorSide: "w" | "b",
+  inviteCode?: string
+): Promise<string> {
+  const fb = getFirebaseClient();
+  if (!fb) throw new Error("Firebase is not configured yet.");
+  const category = categoryForTimeControl(baseSec, incSec);
+  const creatorSeat: SeatInfo = {
+    uid: creator.uid,
+    displayName: creator.displayName,
+    photoURL: creator.photoURL ?? null,
+    rating: creator.ratings[category],
+    connected: true,
+  };
+  const white = creatorSide === "w" ? creatorSeat : opponent;
+  const black = creatorSide === "b" ? creatorSeat : opponent;
+  const gameRef = push(ref(fb.db, "games"));
+  const gameId = gameRef.key!;
+  const startBoard = new Chess();
+
+  await set(gameRef, {
+    mode,
+    status: opponent ? "active" : "waiting",
+    tcKey: tcKeyFor(baseSec, incSec),
+    baseSec,
+    incSec,
+    createdAt: serverTimestamp(),
+    startedAt: opponent ? serverTimestamp() : null,
+    finishedAt: null,
+    createdBy: creator.uid,
+    white,
+    black,
+    startFen: "startpos",
+    fen: startBoard.fen(),
+    turn: "w",
+    ply: 0,
+    lastMove: null,
+    lastMoveSan: null,
+    lastMoveAt: opponent ? serverTimestamp() : null,
+    whiteMs: baseSec * 1000,
+    blackMs: baseSec * 1000,
+    drawOfferBy: null,
+    rematchBy: null,
+    rematchGameId: null,
+    result: null,
+    resultReason: null,
+    winnerUid: null,
+    inviteCode: inviteCode ?? null,
+    ratingApplied: false,
+  });
+
+  return gameId;
+}
+
+/**
+ * Joins quick-match queue for a time control. Attempts an atomic RTDB transaction
+ * against an existing waiting opponent; otherwise queues self and waits for match.
+ */
+export async function joinQuickMatch(
+  profile: UserProfile,
+  baseSec: number,
+  incSec: number,
+  onMatched: (gameId: string) => void
+): Promise<() => Promise<void>> {
+  const fb = getFirebaseClient();
+  if (!fb) throw new Error("Firebase is not configured yet.");
+
+  const tcKey = tcKeyFor(baseSec, incSec);
+  const category = categoryForTimeControl(baseSec, incSec);
+  const myRating = profile.ratings[category];
+  const queueRef = ref(fb.db, `matchmaking/${tcKey}`);
+  const myEntryRef = ref(fb.db, `matchmaking/${tcKey}/${profile.uid}`);
+
+  await updatePresenceStatus(profile.uid, "searching");
+
+  // 1. Check if someone else is already waiting.
+  const snap = await get(query(queueRef, orderByChild("createdAt"), limitToLast(20)));
+  if (snap.exists()) {
+    const candidates: QueueEntry[] = [];
+    snap.forEach((child: DataSnapshot) => {
+      const val = child.val() as QueueEntry;
+      if (val && val.uid && val.uid !== profile.uid && !val.matchedGameId) {
+        candidates.push(val);
+      }
+    });
+    candidates.sort((a, b) => Math.abs(a.rating - myRating) - Math.abs(b.rating - myRating));
+
+    for (const opp of candidates) {
+      const oppRef = ref(fb.db, `matchmaking/${tcKey}/${opp.uid}`);
+      const tentativeGameId = push(ref(fb.db, "games")).key!;
+      const tx = await runTransaction(oppRef, (cur: QueueEntry | null) => {
+        if (!cur || cur.matchedGameId) return; // abort if already claimed
+        return { ...cur, matchedGameId: tentativeGameId };
+      });
+      if (tx.committed) {
+        const oppSeat: SeatInfo = {
+          uid: opp.uid,
+          displayName: opp.displayName,
+          photoURL: opp.photoURL ?? null,
+          rating: opp.rating,
+          connected: true,
+        };
+        const mySeat: SeatInfo = {
+          uid: profile.uid,
+          displayName: profile.displayName,
+          photoURL: profile.photoURL ?? null,
+          rating: myRating,
+          connected: true,
+        };
+        const creatorIsWhite = Math.random() < 0.5;
+        await set(ref(fb.db, `games/${tentativeGameId}`), {
+          mode: "online",
+          status: "active",
+          tcKey,
+          baseSec,
+          incSec,
+          createdAt: serverTimestamp(),
+          startedAt: serverTimestamp(),
+          finishedAt: null,
+          createdBy: profile.uid,
+          white: creatorIsWhite ? mySeat : oppSeat,
+          black: creatorIsWhite ? oppSeat : mySeat,
+          startFen: "startpos",
+          fen: new Chess().fen(),
+          turn: "w",
+          ply: 0,
+          lastMove: null,
+          lastMoveSan: null,
+          lastMoveAt: serverTimestamp(),
+          whiteMs: baseSec * 1000,
+          blackMs: baseSec * 1000,
+          drawOfferBy: null,
+          rematchBy: null,
+          rematchGameId: null,
+          result: null,
+          resultReason: null,
+          winnerUid: null,
+          ratingApplied: false,
+        });
+        await updatePresenceStatus(profile.uid, "playing");
+        onMatched(tentativeGameId);
+        return async () => {
+          await remove(myEntryRef).catch(() => {});
+        };
+      }
+    }
+  }
+
+  // 2. Otherwise enter queue and wait for another player to claim us.
+  await set(myEntryRef, {
+    uid: profile.uid,
+    displayName: profile.displayName,
+    photoURL: profile.photoURL ?? null,
+    rating: myRating,
+    tcKey,
+    baseSec,
+    incSec,
+    createdAt: serverTimestamp(),
+  });
+  void onDisconnect(myEntryRef).remove();
+
+  let matched = false;
+  const unsub = onValue(myEntryRef, (entrySnap) => {
+    const val = entrySnap.val() as QueueEntry | null;
+    if (!matched && val?.matchedGameId) {
+      matched = true;
+      unsub();
+      void remove(myEntryRef).catch(() => {});
+      void updatePresenceStatus(profile.uid, "playing");
+      onMatched(val.matchedGameId);
+    }
+  });
+
+  return async () => {
+    unsub();
+    if (!matched) {
+      await remove(myEntryRef).catch(() => {});
+      await updatePresenceStatus(profile.uid, "idle");
+    }
+  };
+}
+
+export async function createInviteRoom(
+  profile: UserProfile,
+  baseSec: number,
+  incSec: number,
+  colorChoice: "w" | "b" | "random"
+): Promise<{ gameId: string; code: string }> {
+  const fb = getFirebaseClient();
+  if (!fb) throw new Error("Firebase is not configured yet.");
+
+  const resolvedSide: "w" | "b" =
+    colorChoice === "random" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice;
+  const code = generateInviteCode();
+  const gameId = await createGameRecord(profile, null, "invite", baseSec, incSec, resolvedSide, code);
+
+  await set(ref(fb.db, `invites/${code}`), {
+    gameId,
+    creatorUid: profile.uid,
+    tcKey: tcKeyFor(baseSec, incSec),
+    createdAt: serverTimestamp(),
+    status: "open",
+  });
+
+  return { gameId, code };
+}
+
+export async function joinInviteByCode(
+  profile: UserProfile,
+  rawCode: string
+): Promise<string> {
+  const fb = getFirebaseClient();
+  if (!fb) throw new Error("Firebase is not configured yet.");
+
+  const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length !== 6) throw new Error("Enter a 6-character invite code.");
+
+  const inviteRef = ref(fb.db, `invites/${code}`);
+  const inviteSnap = await get(inviteRef);
+  if (!inviteSnap.exists()) throw new Error("Invite code not found.");
+  const invite = inviteSnap.val() as { gameId: string; creatorUid: string; status: string };
+
+  if (invite.creatorUid === profile.uid) {
+    return invite.gameId;
+  }
+
+  const gameRef = ref(fb.db, `games/${invite.gameId}`);
+  const gameSnap = await get(gameRef);
+  if (!gameSnap.exists()) throw new Error("Room no longer exists.");
+  const game = gameSnap.val() as OnlineGame;
+
+  if (game.white?.uid === profile.uid || game.black?.uid === profile.uid) {
+    return invite.gameId;
+  }
+  if (game.status !== "waiting") {
+    throw new Error("That game already started.");
+  }
+
+  const category = categoryForTimeControl(game.baseSec, game.incSec);
+  const mySeat: SeatInfo = {
+    uid: profile.uid,
+    displayName: profile.displayName,
+    photoURL: profile.photoURL ?? null,
+    rating: profile.ratings[category],
+    connected: true,
+  };
+
+  const patch: Record<string, unknown> = {
+    status: "active",
+    startedAt: serverTimestamp(),
+    lastMoveAt: serverTimestamp(),
+  };
+  if (!game.white) patch.white = mySeat;
+  else if (!game.black) patch.black = mySeat;
+  else throw new Error("Room is already full.");
+
+  await update(gameRef, patch);
+  await update(inviteRef, { status: "claimed" }).catch(() => {});
+  await updatePresenceStatus(profile.uid, "playing");
+  return invite.gameId;
+}
+
+export function subscribeGame(
+  gameId: string,
+  cb: (game: OnlineGame | null) => void
+): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  return onValue(ref(fb.db, `games/${gameId}`), (snap) => {
+    if (!snap.exists()) {
+      cb(null);
+      return;
+    }
+    cb({ id: gameId, ...(snap.val() as Omit<OnlineGame, "id">) });
+  });
+}
+
+export async function submitOnlineMove(
+  game: OnlineGame,
+  uid: string,
+  from: string,
+  to: string,
+  promotion: string | undefined,
+  serverOffsetMs: number
+): Promise<boolean> {
+  const fb = getFirebaseClient();
+  if (!fb) return false;
+  if (game.status !== "active") return false;
+
+  const isWhite = game.white?.uid === uid;
+  const isBlack = game.black?.uid === uid;
+  if (!isWhite && !isBlack) return false;
+  if ((game.turn === "w" && !isWhite) || (game.turn === "b" && !isBlack)) return false;
+
+  const board = new Chess(game.fen);
+  let move;
+  try {
+    move = board.move({ from, to, promotion: promotion || undefined });
+  } catch {
+    return false;
+  }
+  if (!move) return false;
+
+  const nowServer = Date.now() + serverOffsetMs;
+  const elapsed = game.lastMoveAt && game.ply > 0 ? Math.max(0, nowServer - game.lastMoveAt) : 0;
+  let nextWhiteMs = game.whiteMs;
+  let nextBlackMs = game.blackMs;
+
+  if (game.turn === "w") {
+    nextWhiteMs = Math.max(0, nextWhiteMs - elapsed) + game.incSec * 1000;
+  } else {
+    nextBlackMs = Math.max(0, nextBlackMs - elapsed) + game.incSec * 1000;
+  }
+
+  const uci = `${move.from}${move.to}${move.promotion ?? ""}`;
+  const patch: Record<string, unknown> = {
+    fen: board.fen(),
+    turn: board.turn(),
+    ply: game.ply + 1,
+    lastMove: uci,
+    lastMoveSan: move.san,
+    lastMoveAt: serverTimestamp(),
+    whiteMs: nextWhiteMs,
+    blackMs: nextBlackMs,
+    drawOfferBy: null,
+    [`moves/${game.ply}`]: {
+      u: uci,
+      s: move.san,
+      t: serverTimestamp(),
+    },
+  };
+
+  if (board.isGameOver()) {
+    let result: OnlineResult = "1/2-1/2";
+    let resultReason = "50_move";
+    let winnerUid: string | null = null;
+    if (board.isCheckmate()) {
+      result = move.color === "w" ? "1-0" : "0-1";
+      resultReason = "checkmate";
+      winnerUid = move.color === "w" ? game.white?.uid ?? null : game.black?.uid ?? null;
+    } else if (board.isStalemate()) {
+      resultReason = "stalemate";
+    } else if (board.isThreefoldRepetition()) {
+      resultReason = "threefold";
+    } else if (board.isInsufficientMaterial()) {
+      resultReason = "insufficient";
+    }
+    patch.status = "finished";
+    patch.finishedAt = serverTimestamp();
+    patch.result = result;
+    patch.resultReason = resultReason;
+    patch.winnerUid = winnerUid;
+  }
+
+  await update(ref(fb.db, `games/${game.id}`), patch);
+  return true;
+}
+
+export async function resignOnlineGame(game: OnlineGame, uid: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb || game.status !== "active") return;
+  const isWhite = game.white?.uid === uid;
+  const isAbort = game.ply < 2;
+  await update(ref(fb.db, `games/${game.id}`), {
+    status: isAbort ? "aborted" : "finished",
+    finishedAt: serverTimestamp(),
+    result: isAbort ? null : isWhite ? "0-1" : "1-0",
+    resultReason: isAbort ? "aborted" : "resignation",
+    winnerUid: isAbort ? null : isWhite ? game.black?.uid ?? null : game.white?.uid ?? null,
+    drawOfferBy: null,
+  });
+}
+
+export async function claimOnlineTimeout(game: OnlineGame, timedOutColor: "w" | "b"): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb || game.status !== "active") return;
+  await update(ref(fb.db, `games/${game.id}`), {
+    status: "finished",
+    finishedAt: serverTimestamp(),
+    result: timedOutColor === "w" ? "0-1" : "1-0",
+    resultReason: "timeout",
+    winnerUid: timedOutColor === "w" ? game.black?.uid ?? null : game.white?.uid ?? null,
+    whiteMs: timedOutColor === "w" ? 0 : game.whiteMs,
+    blackMs: timedOutColor === "b" ? 0 : game.blackMs,
+    drawOfferBy: null,
+  });
+}
+
+export async function offerOnlineDraw(gameId: string, uid: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  await update(ref(fb.db, `games/${gameId}`), { drawOfferBy: uid });
+}
+
+export async function declineOnlineDraw(gameId: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  await update(ref(fb.db, `games/${gameId}`), { drawOfferBy: null });
+}
+
+export async function acceptOnlineDraw(gameId: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  await update(ref(fb.db, `games/${gameId}`), {
+    status: "finished",
+    finishedAt: serverTimestamp(),
+    result: "1/2-1/2",
+    resultReason: "draw_agreement",
+    winnerUid: null,
+    drawOfferBy: null,
+  });
+}
+
+export async function requestOrAcceptRematch(
+  game: OnlineGame,
+  profile: UserProfile
+): Promise<string | null> {
+  const fb = getFirebaseClient();
+  if (!fb) return null;
+  if (game.rematchGameId) return game.rematchGameId;
+
+  if (game.rematchBy && game.rematchBy !== profile.uid) {
+    const opp = game.white?.uid === profile.uid ? game.black : game.white;
+    if (!opp) return null;
+    const prevWasWhite = game.white?.uid === profile.uid;
+    const newGameId = await createGameRecord(
+      profile,
+      opp,
+      game.mode,
+      game.baseSec,
+      game.incSec,
+      prevWasWhite ? "b" : "w"
+    );
+    await update(ref(fb.db, `games/${game.id}`), { rematchGameId: newGameId });
+    return newGameId;
+  }
+
+  await update(ref(fb.db, `games/${game.id}`), { rematchBy: profile.uid });
+  return null;
+}
+
+/**
+ * Settles THIS player's own rating, stats, leaderboard entry, and cloud game history
+ * idempotently (checks `userGames/<myUid>/<gameId>` so it never double-applies).
+ */
+export async function settleMyOnlineGame(
+  game: OnlineGame,
+  profile: UserProfile
+): Promise<number | null> {
+  const fb = getFirebaseClient();
+  if (!fb || game.status !== "finished" || !game.result) return null;
+
+  const isWhite = game.white?.uid === profile.uid;
+  const opp = isWhite ? game.black : game.white;
+  if (!opp) return null;
+
+  const myHistoryRef = ref(fb.db, `userGames/${profile.uid}/${game.id}`);
+  const alreadySaved = await get(myHistoryRef);
+  if (alreadySaved.exists()) return null;
+
+  const score: 1 | 0.5 | 0 =
+    game.result === "1/2-1/2"
+      ? 0.5
+      : (game.result === "1-0" && isWhite) || (game.result === "0-1" && !isWhite)
+      ? 1
+      : 0;
+
+  const category = categoryForTimeControl(game.baseSec, game.incSec);
+  const mySeatRating = (isWhite ? game.white?.rating : game.black?.rating) ?? profile.ratings[category];
+  const totalGames = profile.stats.wins + profile.stats.losses + profile.stats.draws;
+  const delta = computeEloDelta(mySeatRating, opp.rating, score, totalGames);
+
+  const moveEntries = game.moves
+    ? Object.keys(game.moves)
+        .sort((a, b) => Number(a) - Number(b))
+        .map((k) => game.moves![k])
+    : [];
+  const uciArr = moveEntries.map((m) => m.u);
+  const sanArr = moveEntries.map((m) => m.s);
+  const op = lookupOpening(uciArr);
+
+  const userRef = ref(fb.db, `users/${profile.uid}`);
+  const tx = await runTransaction(userRef, (cur: UserProfile | null) => {
+    if (!cur) return cur;
+    const prevRating = cur.ratings?.[category] ?? 1200;
+    const nextRating = Math.max(100, Math.min(3500, prevRating + delta));
+    const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 };
+    return {
+      ...cur,
+      lastSeen: Date.now(),
+      ratings: { ...cur.ratings, [category]: nextRating },
+      stats: {
+        ...stats,
+        wins: stats.wins + (score === 1 ? 1 : 0),
+        losses: stats.losses + (score === 0 ? 1 : 0),
+        draws: stats.draws + (score === 0.5 ? 1 : 0),
+        streak: score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0,
+      },
+    };
+  });
+
+  const updated = tx.snapshot.val() as UserProfile | null;
+  if (updated) {
+    const gamesPlayed =
+      (updated.stats?.wins ?? 0) + (updated.stats?.losses ?? 0) + (updated.stats?.draws ?? 0);
+    await set(ref(fb.db, `leaderboard/${category}/${profile.uid}`), {
+      displayName: updated.displayName,
+      photoURL: updated.photoURL ?? null,
+      rating: updated.ratings[category],
+      games: gamesPlayed,
+    });
+  }
+
+  const record: CloudSavedGame = {
+    gameId: game.id,
+    kind: "online",
+    opponentName: opp.displayName,
+    opponentRating: opp.rating,
+    opponentPhoto: opp.photoURL ?? null,
+    playerColor: isWhite ? "w" : "b",
+    result: game.result,
+    resultReason: game.resultReason ?? undefined,
+    opening: op ? `${op.eco} ${op.name}` : undefined,
+    tcKey: game.tcKey,
+    plyCount: uciArr.length,
+    ratingDelta: delta,
+    dateMs: Date.now(),
+    sanMoves: sanArr.join(" "),
+    uciMoves: uciArr.join(" "),
+    startFen: game.startFen,
+  };
+  await set(myHistoryRef, record);
+  await updatePresenceStatus(profile.uid, "idle");
+  return delta;
+}
+
+export async function saveBotGameToCloud(uid: string, game: CloudSavedGame): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  try {
+    await set(ref(fb.db, `userGames/${uid}/${game.gameId}`), game);
+  } catch {
+    // Offline fallback stays safely in IndexedDB.
+  }
+}
+
+export async function listCloudGames(uid: string): Promise<CloudSavedGame[]> {
+  const fb = getFirebaseClient();
+  if (!fb) return [];
+  try {
+    const q = query(ref(fb.db, `userGames/${uid}`), orderByChild("dateMs"), limitToLast(40));
+    const snap = await get(q);
+    if (!snap.exists()) return [];
+    const list: CloudSavedGame[] = [];
+    snap.forEach((child) => {
+      list.push(child.val() as CloudSavedGame);
+    });
+    list.sort((a, b) => b.dateMs - a.dateMs);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteCloudGame(uid: string, gameId: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  await remove(ref(fb.db, `userGames/${uid}/${gameId}`));
+}
+
+export async function fetchLeaderboard(category: RatingCategory): Promise<LeaderboardEntry[]> {
+  const fb = getFirebaseClient();
+  if (!fb) return [];
+  try {
+    const q = query(ref(fb.db, `leaderboard/${category}`), orderByChild("rating"), limitToLast(25));
+    const snap = await get(q);
+    if (!snap.exists()) return [];
+    const rows: LeaderboardEntry[] = [];
+    snap.forEach((child) => {
+      rows.push({ uid: child.key!, ...(child.val() as Omit<LeaderboardEntry, "uid">) });
+    });
+    rows.sort((a, b) => b.rating - a.rating);
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeChat(
+  gameId: string,
+  cb: (messages: ChatMessage[]) => void
+): () => void {
+  const fb = getFirebaseClient();
+  if (!fb) return () => {};
+  const q = query(ref(fb.db, `chat/${gameId}`), limitToLast(80));
+  return onValue(q, (snap) => {
+    if (!snap.exists()) {
+      cb([]);
+      return;
+    }
+    const msgs: ChatMessage[] = [];
+    snap.forEach((child) => {
+      msgs.push({ id: child.key!, ...(child.val() as Omit<ChatMessage, "id">) });
+    });
+    msgs.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+    cb(msgs);
+  });
+}
+
+export async function sendChatMessage(
+  gameId: string,
+  profile: UserProfile,
+  text: string
+): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  const trimmed = text.trim().slice(0, 240);
+  if (!trimmed) return;
+  const msgRef = push(ref(fb.db, `chat/${gameId}`));
+  await set(msgRef, {
+    uid: profile.uid,
+    name: profile.displayName,
+    text: trimmed,
+    ts: serverTimestamp(),
+  });
+}

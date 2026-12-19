@@ -4,20 +4,33 @@ import React, { useEffect } from "react";
 import { Trash2, X } from "lucide-react";
 import { SavedGame } from "@/lib/storage";
 
+export interface SavedGameListItem extends SavedGame {
+  source?: "local" | "cloud";
+  kind?: "bot" | "online";
+  ratingDelta?: number;
+}
+
 interface SavedGamesModalProps {
   open: boolean;
-  games: SavedGame[];
+  games: SavedGameListItem[];
   onClose: () => void;
-  onLoad: (game: SavedGame) => void;
+  onLoad: (game: SavedGameListItem) => void;
   onDelete: (id: string) => void;
 }
 
 function resultBadge(result: string, playerColor: "w" | "b"): { label: string; tone: string } {
   const lower = result.toLowerCase();
-  if (lower.includes("draw") || lower.includes("stalemate") || lower.includes("insufficient") || lower.includes("repetition") || lower.includes("50-move")) {
+  if (
+    lower === "1/2-1/2" ||
+    lower.includes("draw") ||
+    lower.includes("stalemate") ||
+    lower.includes("insufficient") ||
+    lower.includes("repetition") ||
+    lower.includes("50-move")
+  ) {
     return { label: "½-½", tone: "bg-slate-500/15 text-slate-700 dark:text-slate-300" };
   }
-  const whiteWon = lower.includes("white wins");
+  const whiteWon = lower === "1-0" || lower.includes("white wins");
   const playerWon = (whiteWon && playerColor === "w") || (!whiteWon && playerColor === "b");
   return {
     label: whiteWon ? "1-0" : "0-1",
@@ -91,8 +104,24 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
                       {badge.label}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">
-                        vs {g.opponentName} <span className="font-mono text-[11px] font-medium opacity-70">({g.opponentElo})</span>
+                      <span className="flex items-center gap-1.5 truncate font-semibold">
+                        <span className="truncate">
+                          vs {g.opponentName} <span className="font-mono text-[11px] font-medium opacity-70">({g.opponentElo})</span>
+                        </span>
+                        {g.kind === "online" && (
+                          <span className="shrink-0 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold uppercase text-sky-600 dark:text-sky-400">
+                            Online
+                          </span>
+                        )}
+                        {typeof g.ratingDelta === "number" && (
+                          <span
+                            className={`shrink-0 font-mono text-[10px] font-bold tabular-nums ${
+                              g.ratingDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"
+                            }`}
+                          >
+                            {g.ratingDelta >= 0 ? `+${g.ratingDelta}` : g.ratingDelta}
+                          </span>
+                        )}
                       </span>
                       <span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-slate-400">
                         {g.opening ? `${g.opening} · ` : ""}

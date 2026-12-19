@@ -19,11 +19,15 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Swords,
   Undo2,
   Upload,
 } from "lucide-react";
 import { Arrow, ChessBoard, Premove } from "./ChessBoard";
+import { AuthButton } from "./AuthButton";
 import { MoveBadge, MOVE_BADGE_META } from "./MoveBadge";
+import { OnlineChatTab } from "./OnlineChatTab";
+import { OnlineLobbyModal } from "./OnlineLobbyModal";
 import { ChessPiece, PieceCode } from "./pieces";
 import { TracePanel } from "./TracePanel";
 import { AdaptiveChart } from "./AdaptiveChart";
@@ -31,7 +35,7 @@ import { EvalBar } from "./EvalBar";
 import { EvalChart } from "./EvalChart";
 import { SettingsPopover } from "./SettingsPopover";
 import { NewGameModal, TIME_CONTROLS, TimeControl } from "./NewGameModal";
-import { SavedGamesModal } from "./SavedGamesModal";
+import { SavedGameListItem, SavedGamesModal } from "./SavedGamesModal";
 import {
   LADDER_BOTS,
   ReasoningTrace,
@@ -64,7 +68,40 @@ import {
   summarizeReview,
   winLossToAccuracy,
 } from "@/lib/review";
-import { deleteGame, listGames, SavedGame, saveGame } from "@/lib/storage";
+import { deleteGame, listGames, saveGame } from "@/lib/storage";
+import {
+  acceptOnlineDraw,
+  claimOnlineTimeout,
+  declineOnlineDraw,
+  deleteCloudGame,
+  ensureUserProfile,
+  joinInviteByCode,
+  listCloudGames,
+  offerOnlineDraw,
+  requestOrAcceptRematch,
+  resignOnlineGame,
+  saveBotGameToCloud,
+  sendChatMessage,
+  settleMyOnlineGame,
+  signInWithGoogle,
+  signOutUser,
+  startPresence,
+  submitOnlineMove,
+  subscribeAuth,
+  subscribeChat,
+  subscribeGame,
+  subscribeOnlineCount,
+  subscribeOpponentPresence,
+  subscribeServerTimeOffset,
+  subscribeUserProfile,
+  updatePresenceStatus,
+} from "@/lib/onlineService";
+import {
+  ChatMessage,
+  OnlineGame,
+  UserProfile,
+  tcKeyFor,
+} from "@/lib/onlineTypes";
 import { playSound } from "@/lib/sounds";
 
 type SidebarTab = "moves" | "why" | "review";
@@ -216,8 +253,20 @@ export function VyuhaApp() {
   const [review, setReview] = useState<GameReviewSummary | null>(null);
   const [reviewProgress, setReviewProgress] = useState<{ cur: number; total: number } | null>(null);
   const [showSaved, setShowSaved] = useState(false);
-  const [savedGames, setSavedGames] = useState<SavedGame[]>([]);
+  const [savedGames, setSavedGames] = useState<SavedGameListItem[]>([]);
   const [announcement, setAnnouncement] = useState("");
+
+  // Firebase Auth & Online Multiplayer state
+  const [authLoading, setAuthLoading] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [showOnlineLobby, setShowOnlineLobby] = useState(false);
+  const [onlineGameId, setOnlineGameId] = useState<string | null>(null);
+  const [onlineGame, setOnlineGame] = useState<OnlineGame | null>(null);
+  const [onlineOppOnline, setOnlineOppOnline] = useState(false);
+  const [onlineChat, setOnlineChat] = useState<ChatMessage[]>([]);
+  const [onlineRatingDelta, setOnlineRatingDelta] = useState<number | null>(null);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
 
   const [pgnInput, setPgnInput] = useState("");
   const [toast, setToast] = useState<string | null>(null);
@@ -247,6 +296,13 @@ export function VyuhaApp() {
   const premoveTimerRef = useRef<number | null>(null);
   const botDelayTimerRef = useRef<number | null>(null);
   const lastPlayerMoveAtRef = useRef<number>(0);
+  const profileRef = useRef<UserProfile | null>(profile);
+  const onlineGameRef = useRef<OnlineGame | null>(onlineGame);
+  const serverOffsetRef = useRef(0);
+  const lastOnlinePlyRef = useRef(-1);
+  const settledGameIdRef = useRef<string | null>(null);
+  const timeoutClaimedRef = useRef<string | null>(null);
+  const autoJoinHandledRef = useRef(false);
   const activeTabRef = useRef(activeTab);
   const moveListScrollRef = useRef<HTMLDivElement>(null);
 
@@ -280,6 +336,15 @@ export function VyuhaApp() {
     premoveRef.current = premove;
   }, [premove]);
   useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+  useEffect(() => {
+    onlineGameRef.current = onlineGame;
+  }, [onlineGame]);
+  useEffect(() => {
+    serverOffsetRef.current = serverOffsetMs;
+  }, [serverOffsetMs]);
+  useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
 
@@ -305,8 +370,18 @@ export function VyuhaApp() {
   const viewedFen = fens[viewPly] ?? currentFen;
   const chessNow = useMemo(() => new Chess(currentFen), [currentFen]);
   const chessViewed = useMemo(() => new Chess(viewedFen), [viewedFen]);
+  const isOnlineMode = Boolean(onlineGameId && onlineGame);
+  const isOnlineWaiting = isOnlineMode && onlineGame?.status === "waiting";
+  const isOnlineActive = isOnlineMode && onlineGame?.status === "active";
+  const isOnlineFairPlayLock = isOnlineWaiting || isOnlineActive;
+  const effectiveMyColor: "w" | "b" =
+    isOnlineMode && onlineGame && profile
+      ? onlineGame.white?.uid === profile.uid
+        ? "w"
+        : "b"
+      : playerColor;
   const isAtLatest = viewPly === fens.length - 1;
-  const isGameActive = !gameResult && !chessNow.isGameOver();
+  const isGameActive = isOnlineMode ? isOnlineActive : !gameResult && !chessNow.isGameOver();
 
   const lastMove = useMemo(() => {
     if (viewPly === 0) return null;
@@ -365,19 +440,38 @@ export function VyuhaApp() {
         }
       }
       const op = lookupOpening(movesUci);
+      const id = `${Date.now()}`;
+      const openingStr = op ? `${op.eco} ${op.name}` : undefined;
       void saveGame({
-        id: `${Date.now()}`,
+        id,
         dateIso: new Date().toISOString(),
         opponentName: bot.name,
         opponentElo: bot.elo,
         playerColor,
         result: resultText,
-        opening: op ? `${op.eco} ${op.name}` : undefined,
+        opening: openingStr,
         pgn: replay.pgn(),
         uciMoves: movesUci,
         sanMoves: movesSan,
         startFen: fenStart,
       });
+      if (profileRef.current) {
+        void saveBotGameToCloud(profileRef.current.uid, {
+          gameId: id,
+          kind: "bot",
+          opponentName: bot.name,
+          opponentRating: bot.elo,
+          playerColor,
+          result: resultText,
+          opening: openingStr,
+          tcKey: tcKeyFor(tcRef.current.baseSec, tcRef.current.incSec),
+          plyCount: movesUci.length,
+          dateMs: Date.now(),
+          sanMoves: movesSan.join(" "),
+          uciMoves: movesUci.join(" "),
+          startFen: fenStart,
+        });
+      }
     },
     [bot.name, bot.elo, playerColor]
   );
@@ -717,8 +811,9 @@ export function VyuhaApp() {
     };
   }, [flashToast]);
 
-  // Trigger bot move on bot's turn.
+  // Trigger bot move on bot's turn (bot mode only).
   useEffect(() => {
+    if (isOnlineMode) return;
     if (!engineReady || !isGameActive) return;
     if (chessNow.turn() === playerColor) return;
     const worker = workerRef.current;
@@ -743,10 +838,270 @@ export function VyuhaApp() {
       tempCp: activeKnobs.tempCp,
       mistakeElo: activeElo < 1900 ? activeElo : 0,
     });
-  }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot]);
+  }, [isOnlineMode, engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot]);
 
-  // Clocks.
+  // Firebase Auth & User Profile subscription.
   useEffect(() => {
+    let unsubProfile: (() => void) | null = null;
+    let unsubOffset: (() => void) | null = null;
+    let unsubCount: (() => void) | null = null;
+
+    const unsubAuth = subscribeAuth((user) => {
+      unsubProfile?.();
+      unsubProfile = null;
+      if (!user) {
+        setProfile(null);
+        setAuthLoading(false);
+        return;
+      }
+      setAuthLoading(true);
+      void ensureUserProfile(user)
+        .then((p) => {
+          setProfile(p);
+          setAuthLoading(false);
+          unsubProfile = subscribeUserProfile(user.uid, (next) => {
+            if (next) setProfile(next);
+          });
+          unsubOffset = subscribeServerTimeOffset(setServerOffsetMs);
+          unsubCount = subscribeOnlineCount(setOnlineCount);
+        })
+        .catch(() => {
+          setAuthLoading(false);
+        });
+    });
+
+    return () => {
+      unsubAuth();
+      unsubProfile?.();
+      unsubOffset?.();
+      unsubCount?.();
+    };
+  }, []);
+
+  // Presence heartbeat with onDisconnect cleanup.
+  useEffect(() => {
+    if (!profile) return;
+    return startPresence(profile, onlineGameId ? "playing" : "idle");
+    // Intentionally keyed on uid + game presence state only so rating updates don't flap presence.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.uid, Boolean(onlineGameId)]);
+
+  const stopSearch = useCallback(() => {
+    if (botDelayTimerRef.current !== null) {
+      window.clearTimeout(botDelayTimerRef.current);
+      botDelayTimerRef.current = null;
+    }
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
+    reqIdRef.current += 1;
+    reviewStateRef.current = null;
+    setReviewProgress(null);
+    setPremove(null);
+    workerRef.current?.postMessage({ type: "stop" });
+    setThinking(false);
+  }, []);
+
+  const enterOnlineGame = useCallback(
+    (gameId: string) => {
+      stopSearch();
+      setShowOnlineLobby(false);
+      setShowNewGame(false);
+      setShowSaved(false);
+      setOnlineGameId(gameId);
+      setOnlineGame(null);
+      setOnlineChat([]);
+      setOnlineRatingDelta(null);
+      setGameResult(null);
+      setShowResultBanner(false);
+      setLiveInfo(null);
+      setHintArrow(null);
+      setTrace(null);
+      setTraceLoading(false);
+      setHasUnreadTrace(false);
+      setReview(null);
+      setActiveTab("moves");
+      lastOnlinePlyRef.current = -1;
+      settledGameIdRef.current = null;
+      timeoutClaimedRef.current = null;
+      if (profileRef.current) {
+        void updatePresenceStatus(profileRef.current.uid, "playing");
+      }
+    },
+    [stopSearch]
+  );
+
+  // Auto-join private friend room from `?game=CODE` URL parameter once signed in.
+  useEffect(() => {
+    if (!profile || autoJoinHandledRef.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("game");
+    if (!code) return;
+    autoJoinHandledRef.current = true;
+    void joinInviteByCode(profile, code)
+      .then((gameId) => {
+        window.history.replaceState({}, "", window.location.pathname);
+        enterOnlineGame(gameId);
+      })
+      .catch((err) => {
+        flashToast(err instanceof Error ? err.message : "Could not join invite");
+      });
+  }, [profile, enterOnlineGame, flashToast]);
+
+  // Live RTDB Online Game + Chat + Opponent Presence subscription.
+  useEffect(() => {
+    if (!onlineGameId) return;
+    let unsubOpp: (() => void) | null = null;
+    let currentOppUid: string | null = null;
+
+    const unsubGame = subscribeGame(onlineGameId, (game) => {
+      if (!game) {
+        flashToast("Online game ended or removed");
+        setOnlineGameId(null);
+        setOnlineGame(null);
+        return;
+      }
+      setOnlineGame(game);
+
+      const myUid = profileRef.current?.uid;
+      const myColor: "w" | "b" = game.white?.uid === myUid ? "w" : "b";
+      const opp = myColor === "w" ? game.black : game.white;
+      if (opp?.uid && opp.uid !== currentOppUid) {
+        currentOppUid = opp.uid;
+        unsubOpp?.();
+        unsubOpp = subscribeOpponentPresence(opp.uid, setOnlineOppOnline);
+      }
+
+      if (game.rematchGameId && game.rematchGameId !== onlineGameId) {
+        enterOnlineGame(game.rematchGameId);
+        return;
+      }
+
+      // Replay deterministic move list from RTDB into board state.
+      const entries = game.moves
+        ? Object.keys(game.moves)
+            .sort((a, b) => Number(a) - Number(b))
+            .map((k) => game.moves![k])
+        : [];
+      const replay = game.startFen === "startpos" ? new Chess() : new Chess(game.startFen);
+      const nextFens = [replay.fen()];
+      const nextUci: string[] = [];
+      const nextSan: string[] = [];
+      for (const m of entries) {
+        try {
+          replay.move(m.s);
+          nextFens.push(replay.fen());
+          nextUci.push(m.u);
+          nextSan.push(m.s);
+        } catch {
+          break;
+        }
+      }
+
+      const prevPly = lastOnlinePlyRef.current;
+      const isInitialLoad = prevPly === -1;
+      lastOnlinePlyRef.current = nextUci.length;
+
+      if (isInitialLoad) {
+        setPlayerColor(myColor);
+        setOrientation(myColor);
+        setTc({ label: game.tcKey, baseSec: game.baseSec, incSec: game.incSec });
+        setStartFen(game.startFen);
+      }
+
+      setUciMoves(nextUci);
+      setSanMoves(nextSan);
+      setFens(nextFens);
+      if (isInitialLoad || nextUci.length > prevPly) {
+        setViewPly(nextFens.length - 1);
+      }
+      setWhiteSec(game.whiteMs / 1000);
+      setBlackSec(game.blackMs / 1000);
+
+      if (!isInitialLoad && nextUci.length > prevPly) {
+        const lastSan = nextSan[nextSan.length - 1] ?? "";
+        if (game.status === "finished") playSound("gameover", soundRef.current);
+        else if (replay.inCheck()) playSound("check", soundRef.current);
+        else if (lastSan.includes("=")) playSound("promote", soundRef.current);
+        else if (lastSan.startsWith("O-O")) playSound("castle", soundRef.current);
+        else if (lastSan.includes("x")) playSound("capture", soundRef.current);
+        else playSound("move", soundRef.current);
+
+        // Execute queued premove if it just became our turn.
+        const queued = premoveRef.current;
+        if (queued && game.status === "active" && game.turn === myColor && myUid) {
+          if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
+          const pmWait = animModeRef.current === "normal" ? 270 : animModeRef.current === "snappy" ? 135 : 0;
+          premoveTimerRef.current = window.setTimeout(() => {
+            premoveTimerRef.current = null;
+            setPremove(null);
+            void submitOnlineMove(game, myUid, queued.from, queued.to, queued.promotion, serverOffsetRef.current);
+          }, pmWait);
+        }
+      }
+
+      if (game.status === "finished" && game.result) {
+        const label =
+          game.result === "1/2-1/2"
+            ? `Draw (${(game.resultReason ?? "draw").replace("_", " ")})`
+            : game.result === "1-0"
+            ? `White wins (${(game.resultReason ?? "finished").replace("_", " ")})`
+            : `Black wins (${(game.resultReason ?? "finished").replace("_", " ")})`;
+        setGameResult(label);
+        if (!isInitialLoad) setShowResultBanner(true);
+
+        if (profileRef.current && settledGameIdRef.current !== game.id) {
+          settledGameIdRef.current = game.id;
+          void settleMyOnlineGame(game, profileRef.current).then((delta) => {
+            if (typeof delta === "number") setOnlineRatingDelta(delta);
+          });
+        }
+      } else if (game.status === "aborted") {
+        setGameResult("Game aborted");
+        setShowResultBanner(true);
+      }
+    });
+
+    const unsubChat = subscribeChat(onlineGameId, setOnlineChat);
+
+    return () => {
+      unsubGame();
+      unsubChat();
+      unsubOpp?.();
+    };
+  }, [onlineGameId, enterOnlineGame, flashToast]);
+
+  // Synchronized live clock tick for Online Multiplayer (using RTDB serverTimeOffset).
+  useEffect(() => {
+    if (!onlineGame || onlineGame.status !== "active" || onlineGame.ply === 0 || !onlineGame.lastMoveAt) return;
+    const timer = window.setInterval(() => {
+      const nowServer = Date.now() + serverOffsetRef.current;
+      const elapsed = Math.max(0, nowServer - (onlineGame.lastMoveAt ?? nowServer));
+      if (onlineGame.turn === "w") {
+        const rem = Math.max(0, onlineGame.whiteMs - elapsed);
+        setWhiteSec(rem / 1000);
+        setBlackSec(onlineGame.blackMs / 1000);
+        if (rem <= 0 && timeoutClaimedRef.current !== onlineGame.id) {
+          timeoutClaimedRef.current = onlineGame.id;
+          void claimOnlineTimeout(onlineGame, "w");
+        }
+      } else {
+        const rem = Math.max(0, onlineGame.blackMs - elapsed);
+        setBlackSec(rem / 1000);
+        setWhiteSec(onlineGame.whiteMs / 1000);
+        if (rem <= 0 && timeoutClaimedRef.current !== onlineGame.id) {
+          timeoutClaimedRef.current = onlineGame.id;
+          void claimOnlineTimeout(onlineGame, "b");
+        }
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [onlineGame]);
+
+  // Clocks (Bot mode only).
+  useEffect(() => {
+    if (isOnlineMode) return;
     if (!isGameActive || tc.baseSec === 0 || uciMoves.length === 0) return;
     const turn = chessNow.turn();
     const timer = setInterval(() => {
@@ -779,24 +1134,7 @@ export function VyuhaApp() {
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [isGameActive, tc.baseSec, uciMoves.length, chessNow]);
-
-  const stopSearch = useCallback(() => {
-    if (botDelayTimerRef.current !== null) {
-      window.clearTimeout(botDelayTimerRef.current);
-      botDelayTimerRef.current = null;
-    }
-    if (premoveTimerRef.current !== null) {
-      window.clearTimeout(premoveTimerRef.current);
-      premoveTimerRef.current = null;
-    }
-    reqIdRef.current += 1;
-    reviewStateRef.current = null;
-    setReviewProgress(null);
-    setPremove(null);
-    workerRef.current?.postMessage({ type: "stop" });
-    setThinking(false);
-  }, []);
+  }, [isOnlineMode, isGameActive, tc.baseSec, uciMoves.length, chessNow]);
 
   const startNewGame = useCallback(
     (
@@ -806,6 +1144,15 @@ export function VyuhaApp() {
       enableAdaptive = false
     ) => {
       stopSearch();
+      if (onlineGameId) {
+        setOnlineGameId(null);
+        setOnlineGame(null);
+        setOnlineRatingDelta(null);
+        setOnlineChat([]);
+        if (profileRef.current) {
+          void updatePresenceStatus(profileRef.current.uid, "idle");
+        }
+      }
       lastPlayerMoveAtRef.current = 0;
       const resolved: "w" | "b" = colorChoice === "random" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice;
       setPlayerColor(resolved);
@@ -836,19 +1183,38 @@ export function VyuhaApp() {
       setShowNewGame(false);
       workerRef.current?.postMessage({ type: "newGame" });
     },
-    [stopSearch]
+    [stopSearch, onlineGameId]
   );
 
   const handlePlayerMove = useCallback(
     (from: string, to: string, promotion?: string): boolean => {
-      if (!isAtLatest || !isGameActive || chessNow.turn() !== playerColor) return false;
+      if (!isAtLatest || !isGameActive || chessNow.turn() !== effectiveMyColor) return false;
+      if (isOnlineMode && onlineGameRef.current && profileRef.current) {
+        // Optimistically check legality synchronously before writing to RTDB.
+        const test = new Chess(onlineGameRef.current.fen);
+        try {
+          const mv = test.move({ from, to, promotion: promotion || undefined });
+          if (!mv) return false;
+        } catch {
+          return false;
+        }
+        void submitOnlineMove(
+          onlineGameRef.current,
+          profileRef.current.uid,
+          from,
+          to,
+          promotion,
+          serverOffsetRef.current
+        );
+        return true;
+      }
       return applyMoveToState(from, to, promotion, false);
     },
-    [isAtLatest, isGameActive, chessNow, playerColor, applyMoveToState]
+    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState]
   );
 
   const handleTakeback = useCallback(() => {
-    if (uciMoves.length === 0) return;
+    if (isOnlineFairPlayLock || uciMoves.length === 0) return;
     stopSearch();
     const popCount = chessNow.turn() === playerColor && uciMoves.length >= 2 ? 2 : 1;
     const nextLen = Math.max(0, uciMoves.length - popCount);
@@ -860,9 +1226,10 @@ export function VyuhaApp() {
     setShowResultBanner(false);
     setHintArrow(null);
     setReview(null);
-  }, [uciMoves, sanMoves, fens, chessNow, playerColor, stopSearch]);
+  }, [isOnlineFairPlayLock, uciMoves, sanMoves, fens, chessNow, playerColor, stopSearch]);
 
   const handleHint = useCallback(() => {
+    if (isOnlineFairPlayLock) return;
     if (!engineReady || !isGameActive || chessNow.turn() !== playerColor || !workerRef.current) return;
     reqIdRef.current += 1;
     reqPurposeRef.current = "hint";
@@ -876,10 +1243,10 @@ export function VyuhaApp() {
       maxNodes: 150000,
       thinkMs: 900,
     });
-  }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves]);
+  }, [isOnlineFairPlayLock, engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves]);
 
   const handleStartReview = useCallback(() => {
-    if (!engineReady || uciMoves.length === 0 || !workerRef.current) return;
+    if (isOnlineFairPlayLock || !engineReady || uciMoves.length === 0 || !workerRef.current) return;
     stopSearch();
     setActiveTab("review");
     reviewStateRef.current = {
@@ -903,11 +1270,39 @@ export function VyuhaApp() {
       maxNodes: 6000,
       thinkMs: 120,
     });
-  }, [engineReady, uciMoves.length, startFen, stopSearch]);
+  }, [isOnlineFairPlayLock, engineReady, uciMoves.length, startFen, stopSearch]);
 
   const handleOpenSaved = async () => {
-    const games = await listGames();
-    setSavedGames(games);
+    const local = await listGames();
+    const combined = new Map<string, SavedGameListItem>();
+    for (const g of local) {
+      combined.set(g.id, { ...g, source: "local", kind: "bot" });
+    }
+    if (profileRef.current) {
+      const cloud = await listCloudGames(profileRef.current.uid);
+      for (const cg of cloud) {
+        if (!combined.has(cg.gameId)) {
+          combined.set(cg.gameId, {
+            id: cg.gameId,
+            dateIso: new Date(cg.dateMs).toISOString(),
+            opponentName: cg.opponentName,
+            opponentElo: cg.opponentRating,
+            playerColor: cg.playerColor,
+            result: cg.result,
+            opening: cg.opening,
+            pgn: "",
+            uciMoves: cg.uciMoves ? cg.uciMoves.split(" ").filter(Boolean) : [],
+            sanMoves: cg.sanMoves ? cg.sanMoves.split(" ").filter(Boolean) : [],
+            startFen: cg.startFen || "startpos",
+            source: "cloud",
+            kind: cg.kind,
+            ratingDelta: cg.ratingDelta,
+          });
+        }
+      }
+    }
+    const sorted = Array.from(combined.values()).sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+    setSavedGames(sorted);
     setShowSaved(true);
   };
 
@@ -1011,8 +1406,8 @@ export function VyuhaApp() {
 
   const topColor: "w" | "b" = orientation === "w" ? "b" : "w";
   const bottomColor: "w" | "b" = orientation;
-  const topIsBot = topColor !== playerColor;
-  const bottomIsBot = bottomColor !== playerColor;
+  const topIsBot = !isOnlineMode && topColor !== playerColor;
+  const bottomIsBot = !isOnlineMode && bottomColor !== playerColor;
 
   const activeTabIdx = TABS.findIndex((t) => t.id === activeTab);
 
@@ -1021,6 +1416,26 @@ export function VyuhaApp() {
     const adv = side === "w" ? captured.diff : -captured.diff;
     const clock = side === "w" ? whiteSec : blackSec;
     const isTurn = isGameActive && chessNow.turn() === side;
+    const seat = isOnlineMode && onlineGame ? (side === "w" ? onlineGame.white : onlineGame.black) : null;
+    const isOnlineOpponent = isOnlineMode && side !== effectiveMyColor;
+    const displayName = isOnlineMode
+      ? seat?.displayName ?? (isOnlineWaiting ? "Waiting for friend…" : "Opponent")
+      : isBot
+      ? bot.name
+      : profile?.displayName ?? "You";
+    const avatarPhoto = isOnlineMode ? seat?.photoURL ?? null : isBot ? null : profile?.photoURL ?? null;
+    const avatarLetter = isOnlineMode
+      ? (seat?.displayName ?? "?").slice(0, 1).toUpperCase()
+      : isBot
+      ? bot.avatar
+      : (profile?.displayName ?? "Y").slice(0, 1).toUpperCase();
+    const ratingBadge = isOnlineMode
+      ? seat?.rating ?? null
+      : isBot
+      ? adaptive.enabled
+        ? `~${adaptive.currentElo}`
+        : bot.elo
+      : null;
 
     return (
       <div
@@ -1031,18 +1446,38 @@ export function VyuhaApp() {
         }`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold tracking-tight text-white shadow-sm ring-1 ring-inset ring-white/15"
-            style={{ backgroundColor: isBot ? bot.accent : "#475569" }}
-          >
-            {isBot ? bot.avatar : "Y"}
+          <div className="relative shrink-0">
+            {avatarPhoto ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={avatarPhoto}
+                alt=""
+                className="h-8 w-8 rounded-xl object-cover shadow-sm ring-1 ring-white/15"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold tracking-tight text-white shadow-sm ring-1 ring-inset ring-white/15"
+                style={{ backgroundColor: isBot ? bot.accent : isOnlineOpponent ? "#0284c7" : "#475569" }}
+              >
+                {avatarLetter}
+              </div>
+            )}
+            {isOnlineMode && seat && (
+              <span
+                title={isOnlineOpponent ? (onlineOppOnline ? "Online" : "Offline") : "You"}
+                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--surface-panel)] ${
+                  !isOnlineOpponent || onlineOppOnline ? "bg-emerald-500" : "bg-slate-400"
+                }`}
+              />
+            )}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-sm font-bold leading-tight tracking-[-0.01em]">
-              <span className="truncate">{isBot ? bot.name : "You"}</span>
-              {isBot && (
+              <span className="truncate">{displayName}</span>
+              {ratingBadge !== null && (
                 <span className="rounded-md bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
-                  {adaptive.enabled ? `~${adaptive.currentElo}` : bot.elo}
+                  {ratingBadge}
                 </span>
               )}
               {isBot && thinking && isTurn && (
@@ -1131,6 +1566,26 @@ export function VyuhaApp() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                onClick={() => setShowOnlineLobby(true)}
+                className="btn-tactile mr-0.5 flex items-center gap-1.5 rounded-lg bg-sky-600/12 px-2.5 py-1.5 text-xs font-semibold text-sky-700 ring-1 ring-sky-500/30 hover:bg-sky-600/20 dark:text-sky-300"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Online</span>
+              </button>
+              <AuthButton
+                profile={profile}
+                loading={authLoading}
+                onSignIn={async () => {
+                  const p = await signInWithGoogle();
+                  setProfile(p);
+                }}
+                onSignOut={async () => {
+                  await signOutUser(profile?.uid);
+                  setProfile(null);
+                }}
+              />
+              <button
+                type="button"
                 aria-label={zenMode ? "Exit focus mode" : "Focus mode"}
                 title={zenMode ? "Exit focus mode (Z)" : "Focus mode (Z)"}
                 onClick={() => setZenMode((z) => !z)}
@@ -1167,11 +1622,11 @@ export function VyuhaApp() {
                   setModalAdaptive(adaptive.enabled);
                   setShowNewGame(true);
                 }}
-                className="btn-tactile ml-1.5 flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
+                className="btn-tactile ml-1 flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
               >
                 <Plus className="h-4 w-4" />
-                <span className="hidden sm:inline">New Game</span>
-                <span className="sm:hidden">Play</span>
+                <span className="hidden sm:inline">Bots</span>
+                <span className="sm:hidden">Bots</span>
               </button>
             </div>
           </div>
@@ -1189,18 +1644,18 @@ export function VyuhaApp() {
 
             <div className="relative flex gap-2">
               <EvalBar
-                whiteCp={evalBarData.whiteCp}
-                mateWhite={evalBarData.mateWhite}
+                whiteCp={isOnlineFairPlayLock ? 0 : evalBarData.whiteCp}
+                mateWhite={isOnlineFairPlayLock ? null : evalBarData.mateWhite}
                 orientation={orientation}
-                terminalLabel={evalBarData.terminalLabel}
+                terminalLabel={isOnlineFairPlayLock ? "Live" : evalBarData.terminalLabel}
               />
               <div className="relative flex-1 rounded-2xl bg-[#e3dfd4] p-1.5 shadow-[0_22px_50px_-22px_rgba(0,0,0,0.42)] ring-1 ring-black/10 dark:bg-[#0e1522] dark:shadow-[0_26px_60px_-22px_rgba(0,0,0,0.78)] dark:ring-white/10">
                 <ChessBoard
                   fen={viewedFen}
                   orientation={orientation}
-                  interactive={isAtLatest && isGameActive && chessNow.turn() === playerColor}
-                  playerColor={playerColor}
-                  canPremove={prefs.premoves && isAtLatest && isGameActive && chessNow.turn() !== playerColor}
+                  interactive={isAtLatest && isGameActive && chessNow.turn() === effectiveMyColor}
+                  playerColor={effectiveMyColor}
+                  canPremove={prefs.premoves && isAtLatest && isGameActive && chessNow.turn() !== effectiveMyColor}
                   premove={premove}
                   onPremove={(pm) => {
                     setPremove(pm);
@@ -1208,25 +1663,78 @@ export function VyuhaApp() {
                   }}
                   lastMove={lastMove}
                   checkSquare={checkSquare}
-                  hintArrow={effectiveHintArrow}
-                  reviewBadge={currentPlyReview?.classification ?? null}
+                  hintArrow={isOnlineFairPlayLock ? null : effectiveHintArrow}
+                  reviewBadge={isOnlineFairPlayLock ? null : currentPlyReview?.classification ?? null}
                   themeId={prefs.boardTheme}
                   animMode={prefs.animMode}
                   showCoords={prefs.showCoords}
                   onMove={handlePlayerMove}
                 />
 
+                {/* Waiting for Friend Invite Banner */}
+                {isOnlineWaiting && onlineGame?.inviteCode && (
+                  <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 p-5 text-center shadow-2xl backdrop-blur-md">
+                    <p className="text-sm font-bold">Waiting for your opponent…</p>
+                    <p className="mt-1 font-mono text-2xl font-extrabold tracking-widest text-emerald-600 dark:text-emerald-400">
+                      {onlineGame.inviteCode}
+                    </p>
+                    <div className="mt-3 flex justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(`${window.location.origin}/?game=${onlineGame.inviteCode}`);
+                          flashToast("Invite link copied!");
+                        }}
+                        className="btn-tactile rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white"
+                      >
+                        Copy Invite Link
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onlineGame && profile) void resignOnlineGame(onlineGame, profile.uid);
+                          setOnlineGameId(null);
+                          setOnlineGame(null);
+                        }}
+                        className="btn-tactile rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-semibold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Result Banner */}
                 {gameResult && showResultBanner && (
                   <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white/95 p-5 text-center shadow-2xl backdrop-blur-md dark:border-white/15 dark:bg-[#121826]/95">
                     <p className="text-lg font-bold tracking-tight">{gameResult}</p>
+                    {isOnlineMode && onlineRatingDelta !== null && (
+                      <p
+                        className={`mt-1 font-mono text-sm font-bold tabular-nums ${
+                          onlineRatingDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"
+                        }`}
+                      >
+                        Rating {onlineRatingDelta >= 0 ? `+${onlineRatingDelta}` : onlineRatingDelta}
+                      </p>
+                    )}
                     <div className="mt-4 flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
-                        onClick={() => startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled)}
+                        onClick={() => {
+                          if (isOnlineMode && onlineGame && profile) {
+                            void requestOrAcceptRematch(onlineGame, profile).then((newId) => {
+                              if (newId) enterOnlineGame(newId);
+                              else flashToast("Rematch offer sent");
+                            });
+                          } else {
+                            startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled);
+                          }
+                        }}
                         className="btn-tactile rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
                       >
-                        Rematch
+                        {isOnlineMode && onlineGame?.rematchBy && onlineGame.rematchBy !== profile?.uid
+                          ? "Accept Rematch"
+                          : "Rematch"}
                       </button>
                       <button
                         type="button"
@@ -1258,18 +1766,68 @@ export function VyuhaApp() {
           <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm lg:max-h-[696px]`}>
             {/* Compact Engine / Result Status Row */}
             <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
-              {gameResult ? (
+              {isOnlineActive && onlineGame?.drawOfferBy && onlineGame.drawOfferBy !== profile?.uid ? (
+                <>
+                  <span className="truncate font-semibold text-amber-600 dark:text-amber-300">
+                    Draw offered
+                  </span>
+                  <div className="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void acceptOnlineDraw(onlineGame.id)}
+                      className="btn-tactile rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void declineOnlineDraw(onlineGame.id)}
+                      className="btn-tactile rounded-md bg-black/10 px-2 py-0.5 text-[11px] font-semibold dark:bg-white/10"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </>
+              ) : gameResult ? (
                 <>
                   <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
                     {gameResult}
+                    {isOnlineMode && onlineRatingDelta !== null && (
+                      <span
+                        className={`ml-1.5 font-mono text-[11px] font-bold tabular-nums ${
+                          onlineRatingDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"
+                        }`}
+                      >
+                        {onlineRatingDelta >= 0 ? `+${onlineRatingDelta}` : onlineRatingDelta}
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"
-                    onClick={() => startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled)}
+                    onClick={() => {
+                      if (isOnlineMode && onlineGame && profile) {
+                        void requestOrAcceptRematch(onlineGame, profile).then((newId) => {
+                          if (newId) enterOnlineGame(newId);
+                          else flashToast("Rematch offer sent");
+                        });
+                      } else {
+                        startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled);
+                      }
+                    }}
                     className="btn-tactile shrink-0 rounded-md bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-600/25 dark:text-emerald-300"
                   >
                     Rematch
                   </button>
+                </>
+              ) : isOnlineFairPlayLock ? (
+                <>
+                  <span className="flex items-center gap-1.5 font-semibold text-sky-600 dark:text-sky-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+                    Live Match · {onlineGame?.tcKey}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                    Fair play ON
+                  </span>
                 </>
               ) : (
                 <>
@@ -1338,8 +1896,8 @@ export function VyuhaApp() {
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                   }`}
                 >
-                  {t.label}
-                  {t.id === "why" && hasUnreadTrace && activeTab !== "why" && (
+                  {t.id === "why" && isOnlineMode ? "Chat" : t.label}
+                  {t.id === "why" && !isOnlineMode && hasUnreadTrace && activeTab !== "why" && (
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   )}
                 </button>
@@ -1433,26 +1991,34 @@ export function VyuhaApp() {
               )}
 
               {activeTab === "why" && (
-                <div className="flex-1 overflow-y-auto pr-0.5">
-                  <TracePanel
-                    trace={trace}
-                    loading={traceLoading}
-                    canExplain={engineReady && uciMoves.length > 0}
-                    onExplainLatest={() => {
-                      if (!workerRef.current || uciMoves.length === 0) return;
-                      traceReqIdRef.current += 1;
-                      setTraceLoading(true);
-                      workerRef.current.postMessage({
-                        type: "explain",
-                        reqId: traceReqIdRef.current,
-                        fen: startFen,
-                        moves: uciMoves.slice(0, -1),
-                        moveUci: uciMoves[uciMoves.length - 1],
-                        depth: 2,
-                      });
-                    }}
+                isOnlineMode && onlineGame && profile ? (
+                  <OnlineChatTab
+                    messages={onlineChat}
+                    myUid={profile.uid}
+                    onSend={(text) => sendChatMessage(onlineGame.id, profile, text)}
                   />
-                </div>
+                ) : (
+                  <div className="flex-1 overflow-y-auto pr-0.5">
+                    <TracePanel
+                      trace={trace}
+                      loading={traceLoading}
+                      canExplain={engineReady && uciMoves.length > 0 && !isOnlineFairPlayLock}
+                      onExplainLatest={() => {
+                        if (!workerRef.current || uciMoves.length === 0) return;
+                        traceReqIdRef.current += 1;
+                        setTraceLoading(true);
+                        workerRef.current.postMessage({
+                          type: "explain",
+                          reqId: traceReqIdRef.current,
+                          fen: startFen,
+                          moves: uciMoves.slice(0, -1),
+                          moveUci: uciMoves[uciMoves.length - 1],
+                          depth: 2,
+                        });
+                      }}
+                    />
+                  </div>
+                )
               )}
 
               {activeTab === "review" && (
@@ -1704,7 +2270,7 @@ export function VyuhaApp() {
                 type="button"
                 title="Hint (H)"
                 onClick={handleHint}
-                disabled={!engineReady || !isGameActive || chessNow.turn() !== playerColor}
+                disabled={isOnlineFairPlayLock || !engineReady || !isGameActive || chessNow.turn() !== effectiveMyColor}
                 className="btn-tactile flex flex-col items-center rounded-xl bg-[var(--surface-subtle)] py-2 text-[10px] font-semibold hover:bg-slate-200/80 disabled:opacity-40 dark:hover:bg-white/10"
               >
                 <Lightbulb className="mb-0.5 h-4 w-4" />
@@ -1714,7 +2280,7 @@ export function VyuhaApp() {
                 type="button"
                 title="Takeback (U)"
                 onClick={handleTakeback}
-                disabled={uciMoves.length === 0}
+                disabled={isOnlineFairPlayLock || uciMoves.length === 0}
                 className="btn-tactile flex flex-col items-center rounded-xl bg-[var(--surface-subtle)] py-2 text-[10px] font-semibold hover:bg-slate-200/80 disabled:opacity-40 dark:hover:bg-white/10"
               >
                 <Undo2 className="mb-0.5 h-4 w-4" />
@@ -1734,6 +2300,11 @@ export function VyuhaApp() {
                 title="Offer draw"
                 onClick={() => {
                   if (!isGameActive) return;
+                  if (isOnlineMode && onlineGame && profile) {
+                    void offerOnlineDraw(onlineGame.id, profile.uid);
+                    flashToast("Draw offer sent");
+                    return;
+                  }
                   stopSearch();
                   const msg = "Draw by agreement";
                   setGameResult(msg);
@@ -1749,9 +2320,13 @@ export function VyuhaApp() {
               </button>
               <button
                 type="button"
-                title="Resign"
+                title={isOnlineMode && (onlineGame?.ply ?? 0) < 2 ? "Abort" : "Resign"}
                 onClick={() => {
                   if (!isGameActive) return;
+                  if (isOnlineMode && onlineGame && profile) {
+                    void resignOnlineGame(onlineGame, profile.uid);
+                    return;
+                  }
                   stopSearch();
                   const msg = playerColor === "w" ? "White resigned — Black wins!" : "Black resigned — White wins!";
                   setGameResult(msg);
@@ -1763,7 +2338,7 @@ export function VyuhaApp() {
                 className="btn-tactile flex flex-col items-center rounded-xl bg-red-500/10 py-2 text-[10px] font-semibold text-red-700 hover:bg-red-500/20 disabled:opacity-40 dark:text-red-300"
               >
                 <Flag className="mb-0.5 h-4 w-4" />
-                Resign
+                {isOnlineMode && (onlineGame?.ply ?? 0) < 2 ? "Abort" : "Resign"}
               </button>
             </div>
 
@@ -1836,7 +2411,7 @@ export function VyuhaApp() {
           <button
             type="button"
             onClick={handleHint}
-            disabled={!engineReady || !isGameActive || chessNow.turn() !== playerColor}
+            disabled={isOnlineFairPlayLock || !engineReady || !isGameActive || chessNow.turn() !== effectiveMyColor}
             className="btn-tactile flex flex-col items-center py-1 text-[10px] font-semibold disabled:opacity-40"
           >
             <Lightbulb className="mb-0.5 h-4 w-4" />
@@ -1845,7 +2420,7 @@ export function VyuhaApp() {
           <button
             type="button"
             onClick={handleTakeback}
-            disabled={uciMoves.length === 0}
+            disabled={isOnlineFairPlayLock || uciMoves.length === 0}
             className="btn-tactile flex flex-col items-center py-1 text-[10px] font-semibold disabled:opacity-40"
           >
             <Undo2 className="mb-0.5 h-4 w-4" />
@@ -1865,8 +2440,8 @@ export function VyuhaApp() {
             className="btn-tactile relative flex flex-col items-center py-1 text-[10px] font-semibold"
           >
             <Sparkles className="mb-0.5 h-4 w-4" />
-            Why?
-            {hasUnreadTrace && (
+            {isOnlineMode ? "Chat" : "Why?"}
+            {!isOnlineMode && hasUnreadTrace && (
               <span className="absolute left-1/2 top-1 h-1.5 w-1.5 translate-x-2 rounded-full bg-emerald-500" />
             )}
           </button>
@@ -1914,6 +2489,10 @@ export function VyuhaApp() {
           onLoad={(g) => {
             try {
               stopSearch();
+              setOnlineGameId(null);
+              setOnlineGame(null);
+              setOnlineRatingDelta(null);
+              setOnlineChat([]);
               const c = g.startFen === "startpos" ? new Chess() : new Chess(g.startFen);
               const f = [c.fen()];
               for (const s of g.sanMoves) {
@@ -1940,9 +2519,26 @@ export function VyuhaApp() {
             }
           }}
           onDelete={async (id) => {
-            await deleteGame(id);
+            const target = savedGames.find((x) => x.id === id);
+            if (target?.source === "cloud" && profileRef.current) {
+              await deleteCloudGame(profileRef.current.uid, id);
+            } else {
+              await deleteGame(id);
+            }
             setSavedGames((prev) => prev.filter((x) => x.id !== id));
           }}
+        />
+
+        <OnlineLobbyModal
+          open={showOnlineLobby}
+          profile={profile}
+          onlineCount={onlineCount}
+          onClose={() => setShowOnlineLobby(false)}
+          onSignIn={async () => {
+            const p = await signInWithGoogle();
+            setProfile(p);
+          }}
+          onEnterGame={enterOnlineGame}
         />
       </div>
     </div>

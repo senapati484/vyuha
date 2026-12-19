@@ -1,0 +1,129 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['displayName', 'createdAt', 'lastSeen', 'ratings', 'stats'])",
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "photoURL": {
+          ".validate": "newData.val() === null || (newData.isString() && newData.val().length <= 512)"
+        },
+        "handle": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,24}$/)"
+        },
+        "ratings": {
+          "bullet": { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3500" },
+          "blitz":  { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3500" },
+          "rapid":  { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3500" }
+        },
+        "stats": {
+          "wins":    { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "losses":  { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "draws":   { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "botWins": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "streak":  { ".validate": "newData.isNumber()" }
+        }
+      }
+    },
+
+    "usernames": {
+      "$handle": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || data.val() === auth.uid)",
+        ".validate": "$handle.matches(/^[a-z0-9_]{3,24}$/) && newData.isString()"
+      }
+    },
+
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['online', 'lastSeen'])"
+      }
+    },
+
+    "matchmaking": {
+      "$tcKey": {
+        ".read": "auth != null",
+        ".indexOn": ["rating", "createdAt", "matchedGameId"],
+        "$uid": {
+          ".write": "auth != null && (auth.uid === $uid || (data.exists() && !data.child('matchedGameId').exists() && newData.hasChild('matchedGameId')))",
+          "uid": { ".validate": "newData.isString() && newData.val() === $uid" },
+          "displayName": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "rating": { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3500" },
+          "baseSec": { ".validate": "newData.isNumber() && newData.val() >= 60 && newData.val() <= 3600" },
+          "incSec": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" }
+        }
+      }
+    },
+
+    "games": {
+      ".indexOn": ["status", "createdAt"],
+      "$gameId": {
+        ".read": "auth != null && (data.child('white/uid').val() === auth.uid || data.child('black/uid').val() === auth.uid || data.child('status').val() === 'waiting')",
+        ".write": "auth != null && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && (data.child('white/uid').val() === auth.uid || data.child('black/uid').val() === auth.uid)) || (data.exists() && data.child('status').val() === 'waiting' && (newData.child('white/uid').val() === auth.uid || newData.child('black/uid').val() === auth.uid)))",
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'active' || newData.val() === 'finished' || newData.val() === 'aborted')"
+        },
+        "turn": {
+          ".validate": "newData.val() === 'w' || newData.val() === 'b'"
+        },
+        "moves": {
+          "$ply": {
+            ".write": "auth != null && !data.exists() && ((root.child('games').child($gameId).child('turn').val() === 'w' && root.child('games').child($gameId).child('white/uid').val() === auth.uid) || (root.child('games').child($gameId).child('turn').val() === 'b' && root.child('games').child($gameId).child('black/uid').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['u', 's', 't']) && newData.child('u').isString() && newData.child('u').val().length >= 4 && newData.child('u').val().length <= 5"
+          }
+        },
+        "ratingApplied": {
+          ".validate": "newData.isBoolean() && (!data.exists() || data.val() !== true || newData.val() === true)"
+        }
+      }
+    },
+
+    "invites": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('creatorUid').val() === auth.uid) || (data.exists() && data.child('status').val() === 'open' && newData.child('status').val() === 'claimed') || (data.exists() && data.child('creatorUid').val() === auth.uid))",
+        ".validate": "$code.matches(/^[A-Z0-9]{6}$/) && newData.hasChildren(['gameId', 'creatorUid', 'tcKey', 'createdAt', 'status'])"
+      }
+    },
+
+    "userGames": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".indexOn": ["dateMs", "kind"],
+        "$gameId": {
+          ".write": "auth != null && (auth.uid === $uid || root.child('games').child($gameId).child('white/uid').val() === auth.uid || root.child('games').child($gameId).child('black/uid').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['gameId', 'kind', 'opponentName', 'playerColor', 'result', 'dateMs'])"
+        }
+      }
+    },
+
+    "leaderboard": {
+      "$category": {
+        ".read": true,
+        ".indexOn": ["rating"],
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && ($category === 'bullet' || $category === 'blitz' || $category === 'rapid')",
+          ".validate": "newData.hasChildren(['displayName', 'rating', 'games']) && newData.child('rating').isNumber() && newData.child('rating').val() >= 100 && newData.child('rating').val() <= 3500"
+        }
+      }
+    },
+
+    "chat": {
+      "$gameId": {
+        ".read": "auth != null && (root.child('games').child($gameId).child('white/uid').val() === auth.uid || root.child('games').child($gameId).child('black/uid').val() === auth.uid)",
+        "$msgId": {
+          ".write": "auth != null && !data.exists() && (root.child('games').child($gameId).child('white/uid').val() === auth.uid || root.child('games').child($gameId).child('black/uid').val() === auth.uid) && newData.child('uid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['uid', 'name', 'text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 240"
+        }
+      }
+    }
+  }
+}
