@@ -8,30 +8,39 @@ import {
   Heart,
   MessageSquare,
   Pencil,
+  Play,
+  Search,
   Sparkles,
   Star,
   Swords,
   Timer,
   UserPlus,
+  X,
   Zap,
 } from "lucide-react";
-import { ChessPiece } from "./pieces";
+import { CharacterAvatar } from "./CharacterAvatar";
 import { EditProfileModal } from "./EditProfileModal";
 import { RatingTrendChart } from "./RatingTrendChart";
+import { ChessPiece } from "./pieces";
+import { VYUHA_COACHES } from "@/data/coaches";
+import { LADDER_BOTS } from "@/engine/protocol";
 import { evaluateAwards } from "@/lib/awards";
 import { fetchRatingHistory, fetchUserGames, toggleStarredGame } from "@/lib/historyService";
 import {
   BotProgressEntry,
   CloudSavedGame,
+  DirectoryUser,
   FriendEntry,
   RatingCategory,
   RatingHistoryPoint,
   UserProfile,
 } from "@/lib/onlineTypes";
 import { BOARD_THEMES, UiPreferences } from "@/lib/preferences";
+import { searchDirectoryUsers } from "@/lib/socialService";
 
 type ProfileTab = "overview" | "games" | "stats" | "friends" | "awards";
 type GameFilter = "all" | "online" | "friend" | "bot" | "coach" | "starred";
+type RosterFilter = "all" | "bots" | "players";
 
 interface ProfileViewProps {
   myProfile: UserProfile | null;
@@ -51,29 +60,145 @@ interface ProfileViewProps {
   onAddFriend?: (targetUid: string) => void;
   onChallengeFriend?: (friendUid: string) => void;
   onMessageFriend?: (friend: FriendEntry) => void;
+  onPlayBot?: (botId: string) => void;
 }
 
 function countryFlag(code?: string): string {
   if (!code || code.length !== 2) return "";
   const up = code.toUpperCase();
-  return String.fromCodePoint(
-    127397 + up.charCodeAt(0),
-    127397 + up.charCodeAt(1)
-  );
+  return String.fromCodePoint(127397 + up.charCodeAt(0), 127397 + up.charCodeAt(1));
 }
 
-function outcomeBadge(g: CloudSavedGame): { top: string; bot: string; chip: string; cls: string } {
-  if (g.result === "1/2-1/2" || g.result.toLowerCase().includes("draw") || g.result.toLowerCase().includes("stalemate")) {
-    return { top: "½", bot: "½", chip: "=", cls: "bg-slate-500/20 text-slate-600 dark:text-slate-300" };
+function outcomeMeta(g: CloudSavedGame): {
+  label: "WIN" | "LOSS" | "DRAW";
+  cls: string;
+  score: 1 | 0.5 | 0;
+} {
+  const lower = g.result.toLowerCase();
+  if (
+    lower === "1/2-1/2" ||
+    lower.includes("draw") ||
+    lower.includes("stalemate") ||
+    lower.includes("insufficient") ||
+    lower.includes("repetition") ||
+    lower.includes("50-move")
+  ) {
+    return {
+      label: "DRAW",
+      cls: "bg-slate-500/15 text-slate-700 ring-1 ring-slate-500/20 dark:text-slate-300",
+      score: 0.5,
+    };
   }
-  const whiteWon = g.result === "1-0" || g.result.toLowerCase().includes("white wins");
-  const won = (whiteWon && g.playerColor === "w") || (!whiteWon && g.playerColor === "b");
-  return {
-    top: whiteWon ? "1" : "0",
-    bot: whiteWon ? "0" : "1",
-    chip: won ? "+" : "−",
-    cls: won ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400" : "bg-red-500/20 text-red-600 dark:text-red-400",
-  };
+  const whiteWon = lower === "1-0" || lower.includes("white wins");
+  const won =
+    typeof g.score === "number"
+      ? g.score === 1
+      : (whiteWon && g.playerColor === "w") || (!whiteWon && g.playerColor === "b");
+  return won
+    ? {
+        label: "WIN",
+        cls: "bg-emerald-600/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300",
+        score: 1,
+      }
+    : {
+        label: "LOSS",
+        cls: "bg-rose-600/15 text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300",
+        score: 0,
+      };
+}
+
+function matchBotFromName(name: string, botId?: string) {
+  if (botId) {
+    const clean = botId.replace(/^coach_/, "").split("_")[0];
+    const direct = LADDER_BOTS.find((b) => b.id === botId || b.id === clean);
+    if (direct) return direct;
+  }
+  const normalized = name.replace(/\s*\(coach\)\s*/i, "").trim().toLowerCase();
+  return LADDER_BOTS.find((b) => b.name.toLowerCase() === normalized) ?? null;
+}
+
+function matchCoachFromName(name: string, coachId?: string) {
+  if (coachId) {
+    const direct = VYUHA_COACHES.find((c) => c.id === coachId);
+    if (direct) return direct;
+  }
+  if (!name.toLowerCase().includes("(coach)")) return null;
+  const normalized = name.replace(/\s*\(coach\)\s*/i, "").trim().toLowerCase();
+  return VYUHA_COACHES.find((c) => c.name.toLowerCase() === normalized) ?? null;
+}
+
+const MODE_CHIP_CLS: Record<string, string> = {
+  online: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  friend: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  coach: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  bot: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+};
+
+function SideAvatar({
+  name,
+  photoURL,
+  botId,
+  coachId,
+  isSelf,
+  side,
+}: {
+  name: string;
+  photoURL?: string | null;
+  botId?: string;
+  coachId?: string;
+  isSelf?: boolean;
+  side: "w" | "b";
+}) {
+  const coach = matchCoachFromName(name, coachId);
+  const bot = !coach ? matchBotFromName(name, botId) : null;
+  const ringCls =
+    side === "w"
+      ? "ring-2 ring-[#ebe5d8] dark:ring-white/75"
+      : "ring-2 ring-[#1e293b] dark:ring-slate-500";
+
+  if (photoURL) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={photoURL}
+        alt=""
+        className={`h-7 w-7 shrink-0 rounded-lg object-cover ${ringCls}`}
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
+  if (coach) {
+    return (
+      <span className={`shrink-0 rounded-lg ${ringCls}`}>
+        <CharacterAvatar
+          seed={coach.id}
+          accent={coach.accent}
+          skin={coach.skin}
+          hair={coach.hair}
+          outfit={coach.outfit}
+          glasses={coach.glasses}
+          beard={coach.beard}
+          size="xs"
+        />
+      </span>
+    );
+  }
+  if (bot) {
+    return (
+      <span className={`shrink-0 rounded-lg ${ringCls}`}>
+        <CharacterAvatar seed={bot.id} accent={bot.accent} size="xs" />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white ${ringCls} ${
+        isSelf ? "bg-emerald-600" : "bg-sky-600"
+      }`}
+    >
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
 }
 
 export function ProfileView({
@@ -94,12 +219,17 @@ export function ProfileView({
   onAddFriend,
   onChallengeFriend,
   onMessageFriend,
+  onPlayBot,
 }: ProfileViewProps) {
   const [tab, setTab] = useState<ProfileTab>("overview");
   const [filter, setFilter] = useState<GameFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedOpponent, setSelectedOpponent] = useState<string | null>(null);
+  const [rosterTab, setRosterTab] = useState<RosterFilter>("all");
   const [ratingCat, setRatingCat] = useState<RatingCategory>("rapid");
   const [ratingPoints, setRatingPoints] = useState<RatingHistoryPoint[]>([]);
   const [cloudGames, setCloudGames] = useState<CloudSavedGame[]>([]);
+  const [directoryPlayers, setDirectoryPlayers] = useState<DirectoryUser[]>([]);
   const [editOpen, setEditOpen] = useState(false);
 
   const profile = viewedProfile ?? myProfile;
@@ -110,7 +240,7 @@ export function ProfileView({
   useEffect(() => {
     if (!uid) return;
     let alive = true;
-    void fetchUserGames(uid, 60).then((rows) => {
+    void fetchUserGames(uid, 80).then((rows) => {
       if (alive) setCloudGames(rows);
     });
     return () => {
@@ -129,6 +259,17 @@ export function ProfileView({
     };
   }, [uid, ratingCat]);
 
+  useEffect(() => {
+    if (!myProfile) return;
+    let alive = true;
+    void searchDirectoryUsers("").then((list) => {
+      if (alive) setDirectoryPlayers(list);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [myProfile]);
+
   const allGames = useMemo(() => {
     const map = new Map<string, CloudSavedGame>();
     for (const g of cloudGames) map.set(g.gameId, g);
@@ -140,13 +281,91 @@ export function ProfileView({
     return Array.from(map.values()).sort((a, b) => b.dateMs - a.dateMs);
   }, [cloudGames, localGames, isOwnProfile]);
 
-  const filteredGames = useMemo(() => {
-    return allGames.filter((g) => {
-      if (filter === "all") return true;
-      if (filter === "starred") return Boolean(g.starred);
-      return g.kind === filter;
+  // Aggregate W/D/L record per opponent name (normalized lowercase)
+  const recordByName = useMemo(() => {
+    const map = new Map<string, { w: number; d: number; l: number; games: number }>();
+    for (const g of allGames) {
+      const key = g.opponentName.replace(/\s*\(coach\)\s*/i, "").trim().toLowerCase();
+      const cur = map.get(key) ?? { w: 0, d: 0, l: 0, games: 0 };
+      const res = outcomeMeta(g).score;
+      if (res === 1) cur.w += 1;
+      else if (res === 0.5) cur.d += 1;
+      else cur.l += 1;
+      cur.games += 1;
+      map.set(key, cur);
+    }
+    return map;
+  }, [allGames]);
+
+  // Merged list of all real players (directory + friends + self fallback)
+  const realPlayersList = useMemo(() => {
+    const byUid = new Map<string, DirectoryUser>();
+    for (const p of directoryPlayers) byUid.set(p.uid, p);
+    for (const f of friends) {
+      if (!byUid.has(f.uid)) {
+        byUid.set(f.uid, {
+          uid: f.uid,
+          displayName: f.displayName,
+          handle: f.handle,
+          photoURL: f.photoURL,
+          rapid: 1200,
+          blitz: 1200,
+          bullet: 1200,
+        });
+      }
+    }
+    if (myProfile && !byUid.has(myProfile.uid)) {
+      byUid.set(myProfile.uid, {
+        uid: myProfile.uid,
+        displayName: myProfile.displayName,
+        handle: myProfile.handle,
+        photoURL: myProfile.photoURL,
+        country: myProfile.country,
+        rapid: myProfile.ratings.rapid,
+        blitz: myProfile.ratings.blitz,
+        bullet: myProfile.ratings.bullet,
+      });
+    }
+    return Array.from(byUid.values()).sort((a, b) => {
+      const aOnline = Boolean(presenceMap[a.uid] || a.uid === myProfile?.uid);
+      const bOnline = Boolean(presenceMap[b.uid] || b.uid === myProfile?.uid);
+      if (aOnline !== bOnline) return aOnline ? -1 : 1;
+      return b.rapid - a.rapid;
     });
-  }, [allGames, filter]);
+  }, [directoryPlayers, friends, myProfile, presenceMap]);
+
+  const filterCounts = useMemo(() => {
+    const counts: Record<GameFilter, number> = {
+      all: allGames.length,
+      online: 0,
+      friend: 0,
+      bot: 0,
+      coach: 0,
+      starred: 0,
+    };
+    for (const g of allGames) {
+      if (g.kind in counts) counts[g.kind as GameFilter] += 1;
+      if (g.starred) counts.starred += 1;
+    }
+    return counts;
+  }, [allGames]);
+
+  const filteredGames = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allGames.filter((g) => {
+      if (filter === "starred" && !g.starred) return false;
+      if (filter !== "all" && filter !== "starred" && g.kind !== filter) return false;
+      if (selectedOpponent) {
+        const oppClean = g.opponentName.replace(/\s*\(coach\)\s*/i, "").trim().toLowerCase();
+        if (oppClean !== selectedOpponent.toLowerCase()) return false;
+      }
+      if (q) {
+        const hay = `${g.opponentName} ${g.opening ?? ""} ${g.white?.name ?? ""} ${g.black?.name ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allGames, filter, selectedOpponent, searchQuery]);
 
   const botProg = profile?.botProgress ?? (isOwnProfile ? localBotProgress : {});
   const totalStars = Object.values(botProg).reduce((acc, b) => acc + (b?.stars ?? 0), 0);
@@ -159,7 +378,7 @@ export function ProfileView({
       if (!key) continue;
       const prev = counts.get(key) ?? { name: key, count: 0, wins: 0 };
       prev.count += 1;
-      if (g.score === 1) prev.wins += 1;
+      if (outcomeMeta(g).score === 1) prev.wins += 1;
       counts.set(key, prev);
     }
     return Array.from(counts.values())
@@ -184,92 +403,175 @@ export function ProfileView({
     await toggleStarredGame(uid, g.gameId, next);
   };
 
-  const joinedLabel = profile?.joinedAt
-    ? new Date(profile.joinedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+  const joinedTs = profile?.joinedAt ?? profile?.createdAt;
+  const joinedLabel = joinedTs
+    ? new Date(joinedTs).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
     : "Member";
   const onlineNow = uid ? Boolean(presenceMap[uid] || isOwnProfile) : false;
 
   const renderGamesTable = (rows: CloudSavedGame[]) => (
-    <div className="overflow-x-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)]">
+    <div className="overflow-x-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_6px_22px_-16px_rgba(15,23,42,0.22)]">
       {rows.length === 0 ? (
-        <div className="px-5 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-          No games logged in this filter yet. Play a match to build your archive!
+        <div className="px-5 py-12 text-center text-xs text-slate-500 dark:text-slate-400">
+          {selectedOpponent ? (
+            <div className="space-y-2">
+              <p>No games played against this opponent yet.</p>
+              <button
+                type="button"
+                onClick={() => setSelectedOpponent(null)}
+                className="btn-tactile rounded-lg bg-emerald-500/12 px-3 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-600 hover:text-white dark:text-emerald-200"
+              >
+                Show all games
+              </button>
+            </div>
+          ) : (
+            "No games logged in this filter yet. Play a match to build your archive!"
+          )}
         </div>
       ) : (
-        <table className="w-full min-w-[520px] text-left text-xs">
-          <thead className="border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)]/60 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+        <table className="w-full min-w-[560px] text-left text-xs">
+          <thead className="border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)]/75 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             <tr>
-              <th className="px-3 py-2.5">Mode</th>
+              <th className="px-3.5 py-2.5">Mode</th>
               <th className="px-3 py-2.5">Players</th>
-              <th className="px-2 py-2.5 text-center">Result</th>
+              <th className="px-2 py-2.5 text-center">Outcome</th>
               <th className="px-2 py-2.5 text-center">Acc</th>
               <th className="px-2 py-2.5 text-center">Moves</th>
               <th className="px-2 py-2.5">Date</th>
-              <th className="px-3 py-2.5 text-right">Action</th>
+              <th className="px-3.5 py-2.5 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-hairline)]">
             {rows.map((g) => {
-              const out = outcomeBadge(g);
+              const out = outcomeMeta(g);
               const myAcc = g.playerColor === "w" ? g.whiteAccuracy : g.blackAccuracy;
               const oppName = g.opponentName;
               const meName = profile?.displayName ?? "You";
+              const meRating =
+                g.ratingBefore ??
+                profile?.ratings[
+                  g.category && g.category !== "unlimited" ? g.category : "rapid"
+                ] ??
+                1200;
               const whiteLabel = g.white?.name ?? (g.playerColor === "w" ? meName : oppName);
-              const whiteRating = g.white?.rating ?? (g.playerColor === "w" ? g.ratingBefore : g.opponentRating);
+              const whiteRating =
+                g.white?.rating ?? (g.playerColor === "w" ? meRating : g.opponentRating);
+              const whitePhoto =
+                g.white?.photoURL ??
+                (g.playerColor === "w" ? profile?.photoURL : g.opponentPhoto);
+              const whiteUid = g.white?.uid ?? (g.playerColor === "w" ? profile?.uid : undefined);
               const blackLabel = g.black?.name ?? (g.playerColor === "b" ? meName : oppName);
-              const blackRating = g.black?.rating ?? (g.playerColor === "b" ? g.ratingBefore : g.opponentRating);
+              const blackRating =
+                g.black?.rating ?? (g.playerColor === "b" ? meRating : g.opponentRating);
+              const blackPhoto =
+                g.black?.photoURL ??
+                (g.playerColor === "b" ? profile?.photoURL : g.opponentPhoto);
+              const blackUid = g.black?.uid ?? (g.playerColor === "b" ? profile?.uid : undefined);
+
               return (
-                <tr key={g.gameId} className="hover:bg-[var(--surface-subtle)]/35">
-                  <td className="px-3 py-2.5">
-                    <span className="inline-flex flex-col items-center font-mono text-[9.5px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                      <span>{g.kind}</span>
-                      <span className="font-normal opacity-75">{g.tcKey ?? "∞"}</span>
+                <tr key={g.gameId} className="transition-colors hover:bg-[var(--surface-subtle)]/45">
+                  <td className="px-3.5 py-2.5 align-middle">
+                    <span className="inline-flex flex-col items-start gap-0.5">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase ${
+                          MODE_CHIP_CLS[g.kind] ?? MODE_CHIP_CLS.bot
+                        }`}
+                      >
+                        {g.kind}
+                      </span>
+                      <span className="pl-0.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        {g.tcKey ?? "∞"}
+                      </span>
                     </span>
                   </td>
                   <td className="px-3 py-2.5">
-                    <div className="space-y-0.5 text-[11.5px]">
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-[2px] bg-[#f4f0e6] ring-1 ring-black/25" />
-                        <span className="font-semibold">{whiteLabel}</span>
-                        {typeof whiteRating === "number" && (
-                          <span className="font-mono text-[10px] opacity-60 tabular-nums">({whiteRating})</span>
+                    <div className="space-y-1.5 text-[11.5px]">
+                      <div className="flex items-center gap-2">
+                        <SideAvatar
+                          name={whiteLabel}
+                          photoURL={whitePhoto}
+                          botId={g.white?.botId}
+                          coachId={g.playerColor === "b" ? g.coachId : undefined}
+                          isSelf={g.playerColor === "w"}
+                          side="w"
+                        />
+                        {whiteUid && whiteUid !== profile?.uid ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenFriendProfile(whiteUid)}
+                            className="truncate font-semibold hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
+                          >
+                            {whiteLabel}
+                          </button>
+                        ) : (
+                          <span className="truncate font-semibold">{whiteLabel}</span>
                         )}
+                        <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                          {whiteRating}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-[2px] bg-[#1e293b] ring-1 ring-white/25" />
-                        <span className="font-semibold">{blackLabel}</span>
-                        {typeof blackRating === "number" && (
-                          <span className="font-mono text-[10px] opacity-60 tabular-nums">({blackRating})</span>
+                      <div className="flex items-center gap-2">
+                        <SideAvatar
+                          name={blackLabel}
+                          photoURL={blackPhoto}
+                          botId={g.black?.botId}
+                          coachId={g.playerColor === "w" ? g.coachId : undefined}
+                          isSelf={g.playerColor === "b"}
+                          side="b"
+                        />
+                        {blackUid && blackUid !== profile?.uid ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenFriendProfile(blackUid)}
+                            className="truncate font-semibold hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
+                          >
+                            {blackLabel}
+                          </button>
+                        ) : (
+                          <span className="truncate font-semibold">{blackLabel}</span>
                         )}
+                        <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                          {blackRating}
+                        </span>
                       </div>
+                      {g.opening && (
+                        <div className="truncate pl-9 text-[10px] text-slate-500 dark:text-slate-400">
+                          {g.opening}
+                        </div>
+                      )}
                     </div>
                   </td>
                   <td className="px-2 py-2.5 text-center">
-                    <div className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold tabular-nums">
-                      <span className="flex flex-col leading-tight">
-                        <span>{out.top}</span>
-                        <span>{out.bot}</span>
-                      </span>
-                      <span className={`flex h-4 w-4 items-center justify-center rounded ${out.cls}`}>
-                        {out.chip}
-                      </span>
-                    </div>
+                    <span
+                      className={`inline-flex rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${out.cls}`}
+                    >
+                      {out.label}
+                    </span>
+                    {typeof g.ratingDelta === "number" && (
+                      <div
+                        className={`mt-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${
+                          g.ratingDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                        }`}
+                      >
+                        {g.ratingDelta >= 0 ? `+${g.ratingDelta}` : g.ratingDelta}
+                      </div>
+                    )}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-[11px] tabular-nums">
+                  <td className="px-2 py-2.5 text-center font-mono text-[11px] font-semibold tabular-nums">
                     {typeof myAcc === "number" ? `${myAcc.toFixed(0)}%` : "—"}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-[11px] text-slate-500 tabular-nums">
+                  <td className="px-2 py-2.5 text-center font-mono text-[11px] text-slate-600 tabular-nums dark:text-slate-300">
                     {g.movesCount ?? Math.ceil((g.plyCount ?? 0) / 2)}
                   </td>
                   <td className="px-2 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {new Date(g.dateMs).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                   </td>
-                  <td className="px-3 py-2.5 text-right">
+                  <td className="px-3.5 py-2.5 text-right">
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onReviewGame(g, uid)}
-                        className="btn-tactile rounded-lg bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-semibold hover:bg-emerald-600 hover:text-white"
+                        className="btn-tactile rounded-lg bg-emerald-500/12 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-600 hover:text-white dark:text-emerald-200"
                       >
                         Review
                       </button>
@@ -278,7 +580,7 @@ export function ProfileView({
                           type="button"
                           aria-label={g.starred ? "Unstar game" : "Star game"}
                           onClick={() => void toggleStar(g)}
-                          className="btn-tactile rounded-lg p-1 hover:bg-[var(--surface-subtle)]"
+                          className="btn-tactile rounded-lg p-1.5 hover:bg-[var(--surface-subtle)]"
                         >
                           <Heart
                             className={`h-3.5 w-3.5 ${
@@ -299,13 +601,13 @@ export function ProfileView({
   );
 
   return (
-    <div className="anim-panel-reveal mx-auto w-full max-w-5xl flex-1 space-y-4 px-3 py-4 sm:px-5 lg:py-6">
+    <div className="anim-panel-reveal mx-auto w-full max-w-6xl flex-1 space-y-4 px-3 py-4 sm:px-5 lg:py-6">
       {/* Back to Board */}
       <div className="flex items-center justify-between">
         <button
           type="button"
           onClick={onBack}
-          className="btn-tactile flex items-center gap-1.5 rounded-xl bg-[var(--surface-panel)] px-3 py-1.5 text-xs font-semibold ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+          className="btn-tactile flex items-center gap-1.5 rounded-xl bg-[var(--surface-panel)] px-3 py-1.5 text-xs font-semibold shadow-sm ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Board
@@ -313,7 +615,7 @@ export function ProfileView({
       </div>
 
       {/* Profile Header Card */}
-      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-sm">
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_8px_28px_-20px_rgba(15,23,42,0.22)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-center gap-4">
             {profile?.photoURL ? (
@@ -325,7 +627,7 @@ export function ProfileView({
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-emerald-600/20 text-3xl font-bold text-emerald-600 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-emerald-600/20 text-3xl font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                 {profile ? profile.displayName.slice(0, 1).toUpperCase() : "G"}
               </div>
             )}
@@ -340,7 +642,7 @@ export function ProfileView({
                   </span>
                 )}
               </div>
-              <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                 {profile ? profile.displayName : "Guest Player"}
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -349,7 +651,8 @@ export function ProfileView({
               <div className="mt-2 flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                 <span>Joined {joinedLabel}</span>
                 <span>{isOwnProfile ? `${friends.length} Friends` : `${allGames.length} Games`}</span>
-                <span className={onlineNow ? "text-emerald-600 dark:text-emerald-400" : ""}>
+                <span>{allGames.length} Played</span>
+                <span className={onlineNow ? "font-semibold text-emerald-600 dark:text-emerald-400" : ""}>
                   {onlineNow ? "● Online now" : "Offline"}
                 </span>
               </div>
@@ -429,22 +732,22 @@ export function ProfileView({
               onClick={() => setTab(t)}
               className={`btn-tactile rounded-lg px-3.5 py-1.5 capitalize transition-colors ${
                 tab === t
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300"
                   : "text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               }`}
             >
-              {t}
+              {t === "games" ? `Games (${allGames.length})` : t}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Overview Tab — 2-column Zero-Ad Dashboard */}
+      {/* Overview Tab */}
       {tab === "overview" && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_270px]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
           <div className="space-y-4">
             {/* Rating Progression Card */}
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 shadow-[0_6px_22px_-16px_rgba(15,23,42,0.2)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {ratingCat === "bullet" && <Zap className="h-4 w-4 text-amber-500" />}
@@ -493,32 +796,29 @@ export function ProfileView({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold tracking-tight">Game History ({allGames.length})</h2>
-                {allGames.length > 6 && (
-                  <button
-                    type="button"
-                    onClick={() => setTab("games")}
-                    className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
-                  >
-                    See all →
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setTab("games")}
+                  className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                >
+                  All games &amp; opponents →
+                </button>
               </div>
               {renderGamesTable(allGames.slice(0, 6))}
             </div>
           </div>
 
-          {/* Right Companion Column (Zero Ads — Real Utility!) */}
+          {/* Right Companion Column */}
           <div className="space-y-4">
-            {/* Your Theme Card */}
             <button
               type="button"
               onClick={onOpenCustomize}
-              className="btn-tactile block w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 text-left hover:border-emerald-500/40"
+              className="btn-tactile block w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 text-left shadow-sm hover:border-emerald-500/40"
             >
               <div className="mb-2 flex items-center justify-between text-xs font-bold">
                 <span>Your theme</span>
                 <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
-                  {theme.label}
+                  {theme.label} · {prefs.boardFinish}
                 </span>
               </div>
               <div className="relative grid grid-cols-4 grid-rows-2 overflow-hidden rounded-lg ring-1 ring-black/15">
@@ -536,15 +836,18 @@ export function ProfileView({
                       className="flex aspect-square items-center justify-center"
                       style={{ backgroundColor: isLight ? theme.light : theme.dark }}
                     >
-                      <ChessPiece code={code} pieceSet={prefs.pieceSet} className="relative z-20 h-[85%] w-[85%]" />
+                      <ChessPiece
+                        code={code}
+                        pieceSet={prefs.pieceSet}
+                        className="relative z-20 h-[85%] w-[85%]"
+                      />
                     </div>
                   );
                 })}
               </div>
             </button>
 
-            {/* Bot Mastery Card */}
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-xs font-bold">
                 <span>Bot Mastery</span>
                 <span className="flex items-center gap-1 font-mono text-[11px] text-amber-500 tabular-nums">
@@ -560,8 +863,7 @@ export function ProfileView({
               </div>
             </div>
 
-            {/* Friends Preview Card */}
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm">
               <div className="mb-2 flex items-center justify-between text-xs font-bold">
                 <span>Friends ({friends.length})</span>
                 <button
@@ -608,10 +910,11 @@ export function ProfileView({
               )}
             </div>
 
-            {/* Awards Preview */}
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm">
               <div className="mb-2 flex items-center justify-between text-xs font-bold">
-                <span>Awards ({awards.filter((a) => a.unlocked).length}/{awards.length})</span>
+                <span>
+                  Awards ({awards.filter((a) => a.unlocked).length}/{awards.length})
+                </span>
                 <button
                   type="button"
                   onClick={() => setTab("awards")}
@@ -639,37 +942,260 @@ export function ProfileView({
         </div>
       )}
 
-      {/* Full Games Tab */}
+      {/* Full Games Tab — Table + Bots & Real Players Roster */}
       {tab === "games" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
-            {(["all", "online", "friend", "bot", "coach", "starred"] as GameFilter[]).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFilter(f)}
-                className={`btn-tactile rounded-lg px-3 py-1.5 capitalize ${
-                  filter === f
-                    ? "bg-emerald-600 text-white"
-                    : "bg-[var(--surface-panel)] ring-1 ring-[var(--border-hairline)]"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_292px]">
+          <div className="min-w-0 space-y-3">
+            {/* Filter Pills + Search */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
+                {(["all", "online", "friend", "bot", "coach", "starred"] as GameFilter[]).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFilter(f)}
+                    className={`btn-tactile rounded-lg px-2.5 py-1.5 capitalize ${
+                      filter === f
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "bg-[var(--surface-panel)] text-slate-600 ring-1 ring-[var(--border-hairline)] hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+                    }`}
+                  >
+                    {f}{" "}
+                    <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                      {filterCounts[f]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-xl bg-[var(--surface-panel)] px-2.5 py-1.5 ring-1 ring-[var(--border-hairline)]">
+                <Search className="h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search games…"
+                  className="w-36 bg-transparent text-xs outline-none placeholder:text-slate-400"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery("")}
+                    className="text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {selectedOpponent && (
+              <div className="flex items-center justify-between rounded-xl bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+                <span>Showing games vs {selectedOpponent}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOpponent(null)}
+                  className="flex items-center gap-1 hover:underline"
+                >
+                  Clear <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {renderGamesTable(filteredGames)}
           </div>
-          {renderGamesTable(filteredGames)}
+
+          {/* Bots & Real Players Roster Sidebar */}
+          <aside className="flex max-h-[680px] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_6px_22px_-16px_rgba(15,23,42,0.2)]">
+            <div className="border-b border-[var(--border-hairline)] p-3 pb-2.5">
+              <h2 className="text-sm font-bold tracking-tight">Bots &amp; Real Players</h2>
+              <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5 text-[11px] font-semibold">
+                {(
+                  [
+                    ["all", "All"],
+                    ["players", `Players (${realPlayersList.length})`],
+                    ["bots", `Bots (${LADDER_BOTS.length})`],
+                  ] as Array<[RosterFilter, string]>
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setRosterTab(id)}
+                    className={`rounded-md py-1 transition-colors ${
+                      rosterTab === id
+                        ? "bg-[var(--surface-elevated)] text-slate-900 shadow-sm dark:text-white"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-2.5 text-xs">
+              {/* Real Players Directory */}
+              {(rosterTab === "all" || rosterTab === "players") && (
+                <div className="space-y-1">
+                  <div className="px-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Real Players ({realPlayersList.length})
+                  </div>
+                  {realPlayersList.length === 0 ? (
+                    <p className="px-2 py-3 text-[11px] text-slate-500 dark:text-slate-400">
+                      Sign in with Google to browse players online.
+                    </p>
+                  ) : (
+                    realPlayersList.map((p) => {
+                      const isSelf = p.uid === myProfile?.uid;
+                      const online = Boolean(presenceMap[p.uid] || isSelf);
+                      const rec = recordByName.get(p.displayName.toLowerCase());
+                      const isSelected = selectedOpponent?.toLowerCase() === p.displayName.toLowerCase();
+                      return (
+                        <div
+                          key={p.uid}
+                          className={`flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 transition-colors ${
+                            isSelected
+                              ? "bg-emerald-500/15 ring-1 ring-emerald-500/40"
+                              : "hover:bg-[var(--surface-subtle)]/75"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedOpponent(isSelected ? null : p.displayName)
+                            }
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
+                            <span className="relative shrink-0">
+                              {p.photoURL ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={p.photoURL}
+                                  alt=""
+                                  className="h-8 w-8 rounded-lg object-cover ring-1 ring-[var(--border-hairline)]"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 text-xs font-bold text-white">
+                                  {p.displayName.slice(0, 1).toUpperCase()}
+                                </span>
+                              )}
+                              {online && (
+                                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--surface-panel)]" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1 truncate font-bold leading-tight">
+                                <span className="truncate">{p.displayName}</span>
+                                {isSelf && (
+                                  <span className="rounded bg-emerald-500/15 px-1 py-0.5 text-[8.5px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate font-mono text-[9.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                                @{p.handle} · {p.rapid}
+                                {rec ? ` · ${rec.w}-${rec.d}-${rec.l}` : ""}
+                              </div>
+                            </div>
+                          </button>
+                          {!isSelf && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {onChallengeFriend && (
+                                <button
+                                  type="button"
+                                  title={`Challenge ${p.displayName}`}
+                                  aria-label={`Challenge ${p.displayName}`}
+                                  onClick={() => onChallengeFriend(p.uid)}
+                                  className="btn-tactile rounded-lg bg-emerald-500/15 p-1.5 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+                                >
+                                  <Swords className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {/* All 16 Vyuha Bots */}
+              {(rosterTab === "all" || rosterTab === "bots") && (
+                <div className="space-y-1">
+                  <div className="px-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Vyuha Bots ({LADDER_BOTS.length})
+                  </div>
+                  {LADDER_BOTS.map((b) => {
+                    const rec = recordByName.get(b.name.toLowerCase());
+                    const stars = botProg[b.id]?.stars ?? 0;
+                    const isSelected = selectedOpponent?.toLowerCase() === b.name.toLowerCase();
+                    return (
+                      <div
+                        key={b.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 transition-colors ${
+                          isSelected
+                            ? "bg-emerald-500/15 ring-1 ring-emerald-500/40"
+                            : "hover:bg-[var(--surface-subtle)]/75"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOpponent(isSelected ? null : b.name)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        >
+                          <CharacterAvatar seed={b.id} accent={b.accent} size="sm" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 truncate font-bold leading-tight">
+                              <span className="truncate">{b.name}</span>
+                              <span className="font-mono text-[9.5px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                                {b.elo}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[9.5px] text-slate-500 dark:text-slate-400">
+                              <span className="truncate font-mono tabular-nums">
+                                {rec ? `${rec.w}W ${rec.d}D ${rec.l}L` : b.style}
+                              </span>
+                              {stars > 0 && (
+                                <span className="flex shrink-0 items-center">
+                                  {Array.from({ length: stars }).map((_, i) => (
+                                    <Star key={i} className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                                  ))}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                        {onPlayBot && (
+                          <button
+                            type="button"
+                            title={`Play ${b.name}`}
+                            aria-label={`Play ${b.name}`}
+                            onClick={() => onPlayBot(b.id)}
+                            className="btn-tactile shrink-0 rounded-lg bg-[var(--surface-subtle)] p-1.5 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+                          >
+                            <Play className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </aside>
         </div>
       )}
 
       {/* Stats Tab */}
       {tab === "stats" && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 text-xs">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 text-xs shadow-sm">
             <h3 className="mb-3 text-sm font-bold">Lifetime Summary</h3>
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-emerald-500/10 p-3">
-                <div className="font-mono text-2xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+              <div className="rounded-xl bg-emerald-500/12 p-3">
+                <div className="font-mono text-2xl font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
                   {profile?.stats.wins ?? 0}
                 </div>
                 <div className="text-[11px] font-medium opacity-75">Wins</div>
@@ -678,29 +1204,29 @@ export function ProfileView({
                 <div className="font-mono text-2xl font-bold tabular-nums">{profile?.stats.draws ?? 0}</div>
                 <div className="text-[11px] font-medium opacity-75">Draws</div>
               </div>
-              <div className="rounded-xl bg-red-500/10 p-3">
-                <div className="font-mono text-2xl font-bold text-red-600 tabular-nums dark:text-red-400">
+              <div className="rounded-xl bg-rose-500/12 p-3">
+                <div className="font-mono text-2xl font-bold text-rose-700 tabular-nums dark:text-rose-400">
                   {profile?.stats.losses ?? 0}
                 </div>
                 <div className="text-[11px] font-medium opacity-75">Losses</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between rounded-xl bg-[var(--surface-subtle)]/60 px-3 py-2">
+            <div className="mt-3 flex items-center justify-between rounded-xl bg-[var(--surface-subtle)]/65 px-3 py-2">
               <span className="font-medium">Average reviewed accuracy</span>
-              <span className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+              <span className="font-mono font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
                 {avgAccuracy !== null ? `${avgAccuracy}%` : "—"}
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 text-xs">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 text-xs shadow-sm">
             <h3 className="mb-3 text-sm font-bold">Top Openings</h3>
             {openingStats.length === 0 ? (
               <p className="text-slate-500 dark:text-slate-400">Play more games to see your opening repertoire.</p>
             ) : (
               <div className="space-y-2">
                 {openingStats.map((o) => (
-                  <div key={o.name} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface-subtle)]/50 px-2.5 py-2">
+                  <div key={o.name} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface-subtle)]/60 px-2.5 py-2">
                     <span className="truncate font-semibold">{o.name}</span>
                     <span className="shrink-0 font-mono text-[10.5px] text-slate-500 tabular-nums">
                       {o.count}g · {Math.round((o.wins / o.count) * 100)}% W
@@ -717,14 +1243,14 @@ export function ProfileView({
       {tab === "friends" && (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {friends.length === 0 ? (
-            <div className="col-span-full rounded-2xl border border-dashed border-[var(--border-hairline)] p-8 text-center text-xs text-slate-500">
+            <div className="col-span-full rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--surface-panel)] p-8 text-center text-xs text-slate-500">
               No friends added yet. Use the Friends icon at the bottom of the left rail to search and send requests!
             </div>
           ) : (
             friends.map((f) => (
               <div
                 key={f.uid}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3"
+                className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3 shadow-sm"
               >
                 <button
                   type="button"
@@ -754,7 +1280,7 @@ export function ProfileView({
                     type="button"
                     aria-label={`Challenge ${f.displayName}`}
                     onClick={() => onChallengeFriend(f.uid)}
-                    className="btn-tactile rounded-lg bg-emerald-500/15 p-2 text-emerald-600 hover:bg-emerald-600 hover:text-white dark:text-emerald-400"
+                    className="btn-tactile rounded-lg bg-emerald-500/15 p-2 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-400"
                   >
                     <Swords className="h-3.5 w-3.5" />
                   </button>
@@ -771,10 +1297,10 @@ export function ProfileView({
           {awards.map((a) => (
             <div
               key={a.id}
-              className={`rounded-2xl border p-4 text-xs ${
+              className={`rounded-2xl border p-4 text-xs shadow-sm ${
                 a.unlocked
                   ? "border-emerald-500/30 bg-[var(--surface-panel)]"
-                  : "border-[var(--border-hairline)] bg-[var(--surface-subtle)]/40 opacity-55"
+                  : "border-[var(--border-hairline)] bg-[var(--surface-subtle)]/50 opacity-60"
               }`}
             >
               <span

@@ -156,7 +156,13 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                             : "bg-[var(--surface-subtle)]/40 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                         }`}
                       >
-                        <span className="grid h-12 w-12 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
+                        <span className="relative grid h-12 w-12 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
+                          {prefs.boardFinish !== "clean" && (
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-0 board-finish-${prefs.boardFinish}`}
+                            />
+                          )}
                           <span style={{ backgroundColor: t.light }} />
                           <span style={{ backgroundColor: t.dark }} />
                           <span style={{ backgroundColor: t.dark }} />
@@ -449,7 +455,11 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                           <ChessPiece
                             code={code}
                             pieceSet={prefs.pieceSet}
-                            className="relative z-20 h-[86%] w-[86%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.2)]"
+                            className={`relative z-20 drop-shadow-[0_2px_2px_rgba(0,0,0,0.2)] ${
+                              prefs.coordMode === "inside"
+                                ? "h-[78%] w-[78%] translate-y-[4%]"
+                                : "h-[86%] w-[86%]"
+                            }`}
                           />
                         )}
                       </div>

@@ -13,7 +13,7 @@ interface CharacterAvatarProps {
   outfit?: string;
   glasses?: boolean;
   beard?: boolean;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
   className?: string;
 }
 
@@ -54,6 +54,8 @@ export function CharacterAvatar({
       ? "h-12 w-12"
       : size === "sm"
       ? "h-8 w-8"
+      : size === "xs"
+      ? "h-7 w-7"
       : "h-10 w-10";
 
   return (

@@ -75,7 +75,7 @@ export async function searchDirectoryUsers(
       }
     });
     results.sort((a, b) => b.rapid - a.rapid);
-    return results.slice(0, 15);
+    return results.slice(0, q ? 20 : 50);
   } catch {
     return [];
   }

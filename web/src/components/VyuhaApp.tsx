@@ -26,6 +26,8 @@ import {
   Undo2,
   Upload,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Arrow, ChessBoard, Premove } from "./ChessBoard";
@@ -1495,7 +1497,7 @@ export function VyuhaApp() {
       setShowNewGame(false);
       if (asCoach) {
         setCoachModeActive(true);
-        setRightMode("coach");
+        setRightMode("game");
         speakCoach(asCoach.intro, asCoach);
       } else {
         setCoachModeActive(false);
@@ -1654,21 +1656,50 @@ export function VyuhaApp() {
   const handleOpenProfile = useCallback(async (targetUid?: string) => {
     const local = await listGames();
     setLocalProfileGames(
-      local.map((g) => ({
-        gameId: g.id,
-        kind: "bot",
-        opponentName: g.opponentName,
-        opponentRating: g.opponentElo,
-        playerColor: g.playerColor,
-        result: g.result,
-        opening: g.opening,
-        plyCount: g.sanMoves.length,
-        movesCount: Math.ceil(g.sanMoves.length / 2),
-        dateMs: new Date(g.dateIso).getTime() || Date.now(),
-        sanMoves: g.sanMoves.join(" "),
-        uciMoves: g.uciMoves.join(" "),
-        startFen: g.startFen,
-      }))
+      local.map((g) => {
+        const lower = g.result.toLowerCase();
+        const isDraw =
+          lower === "1/2-1/2" ||
+          lower.includes("draw") ||
+          lower.includes("stalemate") ||
+          lower.includes("insufficient") ||
+          lower.includes("repetition") ||
+          lower.includes("50-move");
+        const whiteWon = lower === "1-0" || lower.includes("white wins");
+        const score: 1 | 0.5 | 0 = isDraw
+          ? 0.5
+          : (whiteWon && g.playerColor === "w") || (!whiteWon && g.playerColor === "b")
+          ? 1
+          : 0;
+        const matchedBot = LADDER_BOTS.find(
+          (b) => b.name.toLowerCase() === g.opponentName.toLowerCase()
+        );
+        const isCoachGame = g.opponentName.toLowerCase().includes("(coach)");
+        return {
+          gameId: g.id,
+          kind: isCoachGame ? "coach" : "bot",
+          opponentName: g.opponentName,
+          opponentRating: g.opponentElo,
+          playerColor: g.playerColor,
+          score,
+          result: g.result,
+          opening: g.opening,
+          white:
+            g.playerColor === "b" && matchedBot
+              ? { name: matchedBot.name, rating: matchedBot.elo, isBot: true, botId: matchedBot.id }
+              : undefined,
+          black:
+            g.playerColor === "w" && matchedBot
+              ? { name: matchedBot.name, rating: matchedBot.elo, isBot: true, botId: matchedBot.id }
+              : undefined,
+          plyCount: g.sanMoves.length,
+          movesCount: Math.ceil(g.sanMoves.length / 2),
+          dateMs: new Date(g.dateIso).getTime() || Date.now(),
+          sanMoves: g.sanMoves.join(" "),
+          uciMoves: g.uciMoves.join(" "),
+          startFen: g.startFen,
+        };
+      })
     );
     if (targetUid && targetUid !== profileRef.current?.uid) {
       const pub = await fetchPublicProfile(targetUid);
@@ -2100,7 +2131,9 @@ export function VyuhaApp() {
                   code={p}
                   pieceSet={prefs.pieceSet}
                   onDark={prefs.dark && p[0] === "b"}
-                  className="h-3.5 w-3.5"
+                  className={`h-3.5 w-3.5 ${
+                    !prefs.dark && p[0] === "w" ? "drop-shadow-[0_0_0.9px_rgba(15,23,42,0.72)]" : ""
+                  }`}
                 />
               ))}
               {adv > 0 && (
@@ -2116,8 +2149,8 @@ export function VyuhaApp() {
             <button
               type="button"
               onClick={() => setBotSpeech(null)}
-              title="Dismiss message"
-              className="anim-panel-reveal hidden max-w-[230px] truncate rounded-xl rounded-bl-sm bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-medium text-slate-700 ring-1 ring-[var(--border-hairline)] hover:opacity-80 sm:block dark:text-slate-200"
+              title={botSpeech}
+              className="anim-panel-reveal hidden max-w-[235px] rounded-xl rounded-bl-sm bg-[var(--surface-subtle)] px-2.5 py-1 text-left text-[11px] font-medium leading-snug text-slate-700 ring-1 ring-[var(--border-hairline)] hover:opacity-80 sm:line-clamp-2 dark:text-slate-200"
             >
               “{botSpeech}”
             </button>
@@ -2344,6 +2377,13 @@ export function VyuhaApp() {
               onAddFriend={(uid) => void handleAddFriendByUid(uid)}
               onChallengeFriend={(uid) => void handleChallengeFriend(uid)}
               onMessageFriend={handleMessageFriend}
+              onPlayBot={(botId) => {
+                const chosen = LADDER_BOTS.find((b) => b.id === botId);
+                if (chosen) {
+                  setModalBot(chosen);
+                  startNewGame(playerColor, chosen, tc, false);
+                }
+              }}
             />
           ) : (
           <main
@@ -2556,8 +2596,79 @@ export function VyuhaApp() {
             )}
           </section>
 
-          {/* Streamlined Right Panel (3 Tabs) */}
-          <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm lg:max-h-[696px]`}>
+          {/* Streamlined Right Panel (Full Bots/Coach Picker OR 3-Tab Analysis) */}
+          <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-[0_10px_32px_-18px_rgba(15,23,42,0.28)] dark:shadow-[0_14px_40px_-18px_rgba(0,0,0,0.65)] lg:h-[708px]`}>
+            {!isOnlineMode && rightMode === "bots" ? (
+              <PlayBotsPanel
+                selectedBot={modalBot}
+                color={modalColor}
+                tc={modalTc}
+                adaptive={modalAdaptive}
+                pieceSet={prefs.pieceSet}
+                botProgress={profile?.botProgress ?? localBotProgress}
+                onBack={() => setRightMode(moveRows.length > 0 ? "game" : "hub")}
+                onSelectBot={setModalBot}
+                onColor={setModalColor}
+                onTc={setModalTc}
+                onAdaptive={setModalAdaptive}
+                onStart={() => startNewGame(modalColor, modalBot, modalTc, modalAdaptive)}
+              />
+            ) : !isOnlineMode && rightMode === "coach" ? (
+              <PlayCoachPanel
+                coach={selectedCoach}
+                level={coachLevel}
+                color={coachColor}
+                voiceEnabled={coachVoiceEnabled}
+                speaking={coachSpeaking}
+                active={coachModeActive}
+                message={coachMessage}
+                pieceSet={prefs.pieceSet}
+                canRetry={uciMoves.length > 0 && !isOnlineFairPlayLock}
+                onBack={() => {
+                  webSpeechProvider.stop();
+                  setRightMode(moveRows.length > 0 ? "game" : "hub");
+                }}
+                onOpenPicker={() => setShowChooseCoach(true)}
+                onLevel={(lvl) => {
+                  setCoachLevel(lvl);
+                  persistCoachPrefs(selectedCoach, lvl, coachVoiceEnabled);
+                }}
+                onColor={setCoachColor}
+                onToggleVoice={() => {
+                  const next = !coachVoiceEnabled;
+                  setCoachVoiceEnabled(next);
+                  if (!next) webSpeechProvider.stop();
+                  persistCoachPrefs(selectedCoach, coachLevel, next);
+                }}
+                onReplayVoice={() => speakCoach(coachMessage, selectedCoach, true)}
+                onStart={() =>
+                  startNewGame(
+                    coachColor,
+                    coachToStrength(selectedCoach, coachLevel),
+                    TIME_CONTROLS[0],
+                    false,
+                    selectedCoach
+                  )
+                }
+                onHint={handleHint}
+                onRetry={handleTakeback}
+                onExplain={() => {
+                  if (!workerRef.current || uciMoves.length === 0) return;
+                  traceReqIdRef.current += 1;
+                  tracePurposeRef.current = "coach";
+                  setTraceLoading(true);
+                  workerRef.current.postMessage({
+                    type: "explain",
+                    reqId: traceReqIdRef.current,
+                    fen: startFen,
+                    moves: uciMoves.slice(0, -1),
+                    moveUci: uciMoves[uciMoves.length - 1],
+                    depth: 2,
+                  });
+                }}
+              />
+            ) : (
+            <>
             {/* Compact Engine / Result Status Row */}
             <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
               {isOnlineActive && onlineGame?.drawOfferBy && onlineGame.drawOfferBy !== profile?.uid ? (
@@ -2663,6 +2774,64 @@ export function VyuhaApp() {
               />
             )}
 
+            {/* Compact Live Coach Voice Banner (never hides move list or clips!) */}
+            {!isOnlineMode && coachModeActive && (
+              <div className="anim-panel-reveal flex items-start gap-2.5 rounded-xl bg-[var(--surface-subtle)]/85 p-2.5 ring-1 ring-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  onClick={() => setShowChooseCoach(true)}
+                  title="Switch coach"
+                  className="shrink-0 transition-transform hover:scale-105"
+                >
+                  <CharacterAvatar
+                    seed={selectedCoach.id}
+                    accent={selectedCoach.accent}
+                    skin={selectedCoach.skin}
+                    hair={selectedCoach.hair}
+                    outfit={selectedCoach.outfit}
+                    glasses={selectedCoach.glasses}
+                    beard={selectedCoach.beard}
+                    size="sm"
+                    className={coachSpeaking ? "ring-2 ring-emerald-400" : ""}
+                  />
+                </button>
+                <div className="min-w-0 flex-1 text-[11px] leading-snug">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold">{selectedCoach.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => speakCoach(coachMessage, selectedCoach, true)}
+                        className="font-mono text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        Replay
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={coachVoiceEnabled ? "Mute coach" : "Unmute coach"}
+                        onClick={() => {
+                          const next = !coachVoiceEnabled;
+                          setCoachVoiceEnabled(next);
+                          if (!next) webSpeechProvider.stop();
+                          persistCoachPrefs(selectedCoach, coachLevel, next);
+                        }}
+                        className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                      >
+                        {coachVoiceEnabled ? (
+                          <Volume2 className={`h-3.5 w-3.5 ${coachSpeaking ? "animate-pulse text-emerald-500" : ""}`} />
+                        ) : (
+                          <VolumeX className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-slate-700 dark:text-slate-200">
+                    {coachMessage}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Sliding Tab Switcher */}
             <div
               role="tablist"
@@ -2713,80 +2882,7 @@ export function VyuhaApp() {
                     ref={moveListScrollRef}
                     className="flex-1 overflow-y-auto rounded-xl border border-[var(--border-hairline)] p-1.5"
                   >
-                    {!isOnlineMode && rightMode === "bots" ? (
-                      <div className="flex h-full flex-col p-1">
-                        <PlayBotsPanel
-                          selectedBot={modalBot}
-                          color={modalColor}
-                          tc={modalTc}
-                          adaptive={modalAdaptive}
-                          pieceSet={prefs.pieceSet}
-                          botProgress={profile?.botProgress ?? localBotProgress}
-                          onBack={() => setRightMode("hub")}
-                          onSelectBot={setModalBot}
-                          onColor={setModalColor}
-                          onTc={setModalTc}
-                          onAdaptive={setModalAdaptive}
-                          onStart={() => startNewGame(modalColor, modalBot, modalTc, modalAdaptive)}
-                        />
-                      </div>
-                    ) : !isOnlineMode && rightMode === "coach" ? (
-                      <div className="flex h-full flex-col p-1">
-                        <PlayCoachPanel
-                          coach={selectedCoach}
-                          level={coachLevel}
-                          color={coachColor}
-                          voiceEnabled={coachVoiceEnabled}
-                          speaking={coachSpeaking}
-                          active={coachModeActive}
-                          message={coachMessage}
-                          pieceSet={prefs.pieceSet}
-                          canRetry={uciMoves.length > 0 && !isOnlineFairPlayLock}
-                          onBack={() => {
-                            webSpeechProvider.stop();
-                            setRightMode("hub");
-                          }}
-                          onOpenPicker={() => setShowChooseCoach(true)}
-                          onLevel={(lvl) => {
-                            setCoachLevel(lvl);
-                            persistCoachPrefs(selectedCoach, lvl, coachVoiceEnabled);
-                          }}
-                          onColor={setCoachColor}
-                          onToggleVoice={() => {
-                            const next = !coachVoiceEnabled;
-                            setCoachVoiceEnabled(next);
-                            if (!next) webSpeechProvider.stop();
-                            persistCoachPrefs(selectedCoach, coachLevel, next);
-                          }}
-                          onReplayVoice={() => speakCoach(coachMessage, selectedCoach, true)}
-                          onStart={() =>
-                            startNewGame(
-                              coachColor,
-                              coachToStrength(selectedCoach, coachLevel),
-                              TIME_CONTROLS[0],
-                              false,
-                              selectedCoach
-                            )
-                          }
-                          onHint={handleHint}
-                          onRetry={handleTakeback}
-                          onExplain={() => {
-                            if (!workerRef.current || uciMoves.length === 0) return;
-                            traceReqIdRef.current += 1;
-                            tracePurposeRef.current = "coach";
-                            setTraceLoading(true);
-                            workerRef.current.postMessage({
-                              type: "explain",
-                              reqId: traceReqIdRef.current,
-                              fen: startFen,
-                              moves: uciMoves.slice(0, -1),
-                              moveUci: uciMoves[uciMoves.length - 1],
-                              depth: 2,
-                            });
-                          }}
-                        />
-                      </div>
-                    ) : moveRows.length === 0 ? (
+                    {moveRows.length === 0 ? (
                       !isOnlineMode && !gameResult ? (
                         <div className="flex h-full flex-col p-1">
                           <PlayHubCard
@@ -3302,6 +3398,8 @@ export function VyuhaApp() {
               <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-600 dark:text-red-400">
                 {engineError}
               </p>
+            )}
+            </>
             )}
           </aside>
         </main>

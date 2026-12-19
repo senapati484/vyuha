@@ -810,7 +810,7 @@ export function ChessBoard({
               {/* Coordinates (Inside mode) */}
               {effectiveCoordMode === "inside" && col === 0 && (
                 <span
-                  className="pointer-events-none absolute left-1 top-0.5 font-mono text-[10px] font-bold leading-none opacity-80"
+                  className="pointer-events-none absolute left-[3px] top-[2px] z-[6] font-mono text-[9.5px] font-bold leading-none opacity-85"
                   style={{ color: labelColor }}
                 >
                   {orientation === "w" ? RANKS[row] : RANKS[7 - row]}
@@ -818,7 +818,7 @@ export function ChessBoard({
               )}
               {effectiveCoordMode === "inside" && row === 7 && (
                 <span
-                  className="pointer-events-none absolute bottom-0.5 right-1 font-mono text-[10px] font-bold leading-none opacity-80"
+                  className="pointer-events-none absolute bottom-[2px] right-[3px] z-[6] font-mono text-[9.5px] font-bold leading-none opacity-85"
                   style={{ color: labelColor }}
                 >
                   {orientation === "w" ? FILES[col] : FILES[7 - col]}
@@ -935,7 +935,9 @@ export function ChessBoard({
               >
                 {renderPieceGlyph(
                   tp.code,
-                  "h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
+                  effectiveCoordMode === "inside"
+                    ? "h-[84%] w-[84%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
+                    : "h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
                 )}
               </div>
             </div>

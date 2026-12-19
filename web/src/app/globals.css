@@ -10,11 +10,11 @@
 
 :root {
   color-scheme: light;
-  --surface-canvas: #f3f1eb;
-  --surface-panel: #fdfcf9;
+  --surface-canvas: #e8e4da;
+  --surface-panel: #ffffff;
   --surface-elevated: #ffffff;
-  --surface-subtle: #e9e6de;
-  --border-hairline: rgba(15, 23, 42, 0.1);
+  --surface-subtle: #f1eee7;
+  --border-hairline: rgba(15, 23, 42, 0.13);
   --accent-jade: #0d7a5f;
   --accent-jade-hover: #0a634d;
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
@@ -24,10 +24,10 @@
 .dark {
   color-scheme: dark;
   --surface-canvas: #090d14;
-  --surface-panel: #111724;
+  --surface-panel: #101724;
   --surface-elevated: #1c273c;
   --surface-subtle: #161f30;
-  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-hairline: rgba(255, 255, 255, 0.09);
   --accent-jade: #10b981;
   --accent-jade-hover: #34d399;
 }
