@@ -1,7 +1,9 @@
-//! Vyuha UCI: protocol handler, bench harness, and datagen entrypoint.
+//! Vyuha UCI: protocol handler, bench harness, and self-play datagen entrypoint.
 
+pub mod datagen;
 pub mod uci;
 
+pub use datagen::{pack_bullet_record, run_datagen, DatagenConfig};
 pub use uci::{apply_option, format_info, parse_go, parse_position, run_uci_loop, UciOptions, ENGINE_NAME, ENGINE_VERSION};
 
 pub fn id_line() -> String {
@@ -53,5 +55,20 @@ mod tests {
         assert_eq!(opts.move_overhead_ms, 20);
         assert!(opts.limit_strength);
         assert_eq!(opts.uci_elo, 1800);
+    }
+
+    #[test]
+    fn packs_32_byte_bullet_record_correctly() {
+        let b = vyuha_core::Board::startpos();
+        let rec = pack_bullet_record(&b, 42, 2);
+        assert_eq!(rec.len(), 32);
+        // Ranks 1, 2, 7, 8 occupied (32 bits set).
+        let occ = u64::from_le_bytes(rec[0..8].try_into().unwrap());
+        assert_eq!(occ.count_ones(), 32);
+        let score = i16::from_le_bytes(rec[24..26].try_into().unwrap());
+        assert_eq!(score, 42);
+        assert_eq!(rec[26], 2);
+        assert_eq!(rec[27], 4); // e1 = 4
+        assert_eq!(rec[28], 4); // e8 flipped (60 ^ 56) = 4
     }
 }

@@ -1,0 +1,15 @@
+[package]
+name = "vyuha-trainer"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Self-contained bullet trainer config for Vyuha (768->256)x2->1 SCReLU NNUE."
+
+[features]
+default = []
+metal = ["bullet_lib/metal"]
+cuda = ["bullet_lib/cuda"]
+rocm = ["bullet_lib/rocm"]
+
+[dependencies]
+bullet_lib = { git = "https://github.com/jw1912/bullet" }

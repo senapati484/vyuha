@@ -6,5 +6,9 @@ license.workspace = true
 authors.workspace = true
 description = "Evaluation (tapered HCE + NNUE), alpha-beta/PVS search, strength knobs, mistake model, and reasoning trace for Vyuha."
 
+[features]
+default = []
+nnue = []
+
 [dependencies]
 vyuha-core = { path = "../vyuha-core" }

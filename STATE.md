@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 6 — 16-Bot Elo Ladder & Calibration (`docs/ladder.json`)
-- **Next Phase:** Phase 7 — Self-Trained NNUE (`(768->256)x2->1`, SCReLU, `bullet --features metal`)
+- **Completed Phase:** Phase 7 — NNUE Runtime, Datagen & `bullet` Trainer Ready (pilot training run optional/user-triggered)
+- **Next Phase:** Phase 8 — Vyuha Differentiators (Reasoning Trace, Mistake Model, Adaptive Mode)
 
 ## Repository Layout
 ```text
@@ -23,8 +23,8 @@ Vyuha/
 │   ├── sprt.sh                     # fastchess SPRT runner (default: tc=10+0.1, concurrency=4)
 │   ├── gauntlet.sh                 # Stockfish UCI_Elo gauntlet runner (1320+)
 │   ├── openings_mini.epd           # 20 balanced classical starter openings
-│   ├── datagen/                    # Placeholder for self-play binary shards pipeline (Phase 7)
-│   └── train/                      # Placeholder for bullet --features metal configs (Phase 7)
+│   ├── datagen/                    # Output dir for binary bulletformat shards (gitignored)
+│   └── train/                      # Ready-to-run bullet trainer crate (--features metal / cuda)
 ├── docs/
 │   ├── ADR.md                      # Architectural Decision Records (ADR-001 to ADR-009)
 │   ├── LICENSES.md                 # Dependency & asset license registry
@@ -101,9 +101,15 @@ Vyuha/
   - Re-run `python3 tools/calibrate.py --games 200 --tc 5+0.05` overnight for tighter error bars before shipping.
 - Web UI: full 16-bot selector modal with avatars, accent colors, target Elo badges, style tags, and descriptions; Next.js build (`951ms`) & ESLint (`0/0`) clean; 34/34 workspace tests pass.
 
-## Next Step (Phase 7)
-1. Add `datagen` subcommand to `vyuha-uci` (self-play binary `bulletformat` `ChessBoard` 32B/pos shards, quiet-only filtering, randomized opening plies, win/draw adjudication, concurrency 4–5 respecting 29 GiB disk budget).
-2. Run a 10-minute smoke test of `jw1912/bullet` with `--features metal` on Apple M2 8 GB.
-3. Pilot **10–20M positions** → train `(768->256)x2->1` SCReLU NNUE from random weights (`QA=255, QB=64, SCALE=400`, `i32` overflow-safe math, incremental O(1) accumulator stack).
-4. Keep Phase 3 HCE (`EvalBreakdown`) permanently alongside NNUE for Phase 8!
-5. Run SPRT (`>= +100 Elo` vs HCE), verify NPS >= 60%, WASM load < 3s, and re-calibrate `docs/ladder.json`.
+## Phase 7 Verified Checks
+- `vyuha-search::eval::nnue`: exact `(768->256)x2->1` SCReLU network matching `jw1912/bullet` `SavedFormat` (`394,754` bytes, `QA=255, QB=64, SCALE=400`, `l1b` scaled by `QA*QB`), O(1) incremental `Accumulator`, overflow-safe `i32` SCReLU. Feature-gated via `--features vyuha-search/nnue` while permanently retaining HCE `EvalBreakdown` (ADR-004).
+- All 4 NNUE unit tests pass: exact binary round-trip, incremental vs full refresh, `i32` vs `f32` reference (`<= 1 cp` diff), and mirror symmetry.
+- `vyuha datagen` (multi-threaded 32-byte `bulletformat::ChessBoard` writer, quiet-only filtering, randomized openings, early win/draw adjudication) verified live on M2 Air: **`20,331` positions (`269` games, `0.62 MB`) in `2.04s` = `9,973 pos/s`** at 4 threads / 1,500 nodes (~17 min for 10M pilot!).
+- `tools/train/` (`vyuha-trainer`) configured for `bullet --features metal` / `cuda` strictly from random weights (see `tools/train/README.md`).
+- **Pending long compute step (optional when ready):** run 10–20M pilot datagen → `bullet --features metal` → copy `quantised.bin` to `engine/crates/vyuha-search/nnue.bin` → verify SPRT `>= +100 Elo` → re-calibrate `docs/ladder.json`.
+
+## Next Step (Phase 8)
+Build the three features that make Vyuha unique:
+1. **(A) Reasoning Trace (`"Why this move?"`)** — JSON returning top 3 lines, tactical threats (hanging pieces via SEE, forks, pins, discovered attacks, mate threats), term-by-term `EvalBreakdown` deltas before/after move, and plan label; offline template narrator + opt-in local-only API narration.
+2. **(B) Human-style Mistake Model (< 1900)** — tactical blind spots (long-range captures, quiet replies after captures, discovered attacks, back-rank checks, forks) masking root candidates with Elo-tied probability; samples from plausible top-N moves.
+3. **(C) Adaptive Mode** — EMA of centipawn loss/eval advantage over last 3–5 moves adjusting effective Elo up to ±50/move within user's band, with post-game strength chart.
