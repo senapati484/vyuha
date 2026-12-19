@@ -4,7 +4,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use vyuha_core::{Board, Color, Move, MoveList};
 
-use crate::score::{eval_material, mated_in, DRAW_SCORE, INFINITY};
+use crate::score::{eval_material, mated_in, piece_value, DRAW_SCORE, INFINITY};
+use crate::see::see_ge;
 use crate::time::{TimeManager, MAX_PLY};
 
 /// Search termination constraints.
@@ -213,7 +214,7 @@ impl Searcher {
         }
 
         if depth == 0 {
-            return eval_material(board);
+            return self.qsearch(board, ply, 0, alpha, beta);
         }
 
         let mut best_score = -INFINITY;
@@ -230,6 +231,107 @@ impl Searcher {
                 if score > alpha {
                     alpha = score;
                     self.pv.update(ply, mv);
+                    if alpha >= beta {
+                        break;
+                    }
+                }
+            }
+        }
+        best_score
+    }
+
+    /// Quiescence search: resolves tactical captures and promotions to avoid the horizon effect.
+    fn qsearch(&mut self, board: &mut Board, ply: usize, qply: u8, mut alpha: i32, beta: i32) -> i32 {
+        if self.tm.check_abort(self.nodes) {
+            return 0;
+        }
+        self.nodes += 1;
+        if ply as u8 > self.seldepth {
+            self.seldepth = ply as u8;
+        }
+        if ply >= MAX_PLY - 1 || qply >= 12 {
+            return eval_material(board);
+        }
+        if board.is_fifty_move_draw() || board.is_repetition(1) || board.is_insufficient_material() {
+            return DRAW_SCORE;
+        }
+
+        let in_check = board.in_check();
+        if in_check {
+            // In check we must consider all legal evasions (cannot stand pat).
+            let mut moves = MoveList::new();
+            board.generate_legal_moves(&mut moves);
+            if moves.is_empty() {
+                return mated_in(ply);
+            }
+            let mut best_score = -INFINITY;
+            for &mv in moves.as_slice() {
+                board.make_move(mv);
+                let score = -self.qsearch(board, ply + 1, qply + 1, -beta, -alpha);
+                board.unmake_move(mv);
+                if self.tm.aborted {
+                    return 0;
+                }
+                if score > best_score {
+                    best_score = score;
+                    if score > alpha {
+                        alpha = score;
+                        if alpha >= beta {
+                            break;
+                        }
+                    }
+                }
+            }
+            return best_score;
+        }
+
+        let stand_pat = eval_material(board);
+        if stand_pat >= beta {
+            return beta;
+        }
+        if stand_pat > alpha {
+            alpha = stand_pat;
+        }
+
+        // Big delta pruning: even winning a queen + margin cannot reach alpha.
+        const DELTA_MARGIN: i32 = 200;
+        if stand_pat + 900 + DELTA_MARGIN < alpha {
+            return alpha;
+        }
+
+        let mut captures = MoveList::new();
+        board.generate_legal_captures(&mut captures);
+        let mut best_score = stand_pat;
+
+        for &mv in captures.as_slice() {
+            // Skip clearly losing captures unless it's a promotion.
+            if !mv.is_promotion() {
+                let victim_val = if mv.is_en_passant() {
+                    piece_value(vyuha_core::Piece::Pawn)
+                } else if let Some((_, p)) = board.piece_at(mv.to()) {
+                    piece_value(p)
+                } else {
+                    0
+                };
+                if stand_pat + victim_val + DELTA_MARGIN < alpha {
+                    continue;
+                }
+                if !see_ge(board, mv, 0) {
+                    continue;
+                }
+            }
+
+            board.make_move(mv);
+            let score = -self.qsearch(board, ply + 1, qply + 1, -beta, -alpha);
+            board.unmake_move(mv);
+
+            if self.tm.aborted {
+                return 0;
+            }
+            if score > best_score {
+                best_score = score;
+                if score > alpha {
+                    alpha = score;
                     if alpha >= beta {
                         break;
                     }
