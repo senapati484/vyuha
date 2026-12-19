@@ -61,13 +61,13 @@ export function PlayBotsPanel({
   const earned = botProgress[selectedBot.id]?.stars ?? 0;
 
   return (
-    <div className="anim-panel-reveal flex flex-1 flex-col gap-2.5 overflow-hidden">
+    <div className="anim-panel-reveal flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between">
         <button
           type="button"
           onClick={onBack}
-          className="btn-tactile flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          className="btn-tactile -ml-1.5 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back
@@ -79,7 +79,7 @@ export function PlayBotsPanel({
       </div>
 
       {/* Selected Bot Hero Card */}
-      <div className="flex items-center gap-3 rounded-xl bg-[var(--surface-subtle)]/75 p-2.5 ring-1 ring-[var(--border-hairline)]">
+      <div className="flex items-center gap-3 rounded-xl bg-[var(--surface-subtle)]/75 p-3 ring-1 ring-inset ring-[var(--border-hairline)]">
         <CharacterAvatar
           seed={selectedBot.id}
           accent={selectedBot.accent}
@@ -110,14 +110,14 @@ export function PlayBotsPanel({
           <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
             {selectedBot.style}
           </p>
-          <p className="line-clamp-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
             {selectedBot.description}
           </p>
         </div>
       </div>
 
       {/* Collapsible 5-Tier Bot Avatar Grids */}
-      <div className="flex-1 space-y-1.5 overflow-y-auto p-0.5">
+      <div className="-mx-0.5 flex-1 space-y-2 overflow-y-auto px-0.5 py-0.5">
         {BOT_TIERS.map((tier) => {
           const bots = LADDER_BOTS.filter((b) => tier.match(b.elo));
           const isOpen = openTiers.has(tier.id);
@@ -129,7 +129,7 @@ export function PlayBotsPanel({
               <button
                 type="button"
                 onClick={() => toggleTier(tier.id)}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold hover:bg-[var(--surface-subtle)]/60"
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-[var(--surface-subtle)]/60"
               >
                 <span>{tier.label}</span>
                 <span className="flex items-center gap-1.5 font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
@@ -226,7 +226,7 @@ export function PlayBotsPanel({
       )}
 
       {/* Pinned Bottom Play Bar */}
-      <div className="space-y-2 border-t border-[var(--border-hairline)] pt-2">
+      <div className="space-y-2.5 border-t border-[var(--border-hairline)] pt-3">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"

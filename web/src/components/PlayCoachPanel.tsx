@@ -51,13 +51,13 @@ export function PlayCoachPanel({
   onExplain,
 }: PlayCoachPanelProps) {
   return (
-    <div className="anim-panel-reveal flex flex-1 flex-col gap-3 overflow-y-auto p-0.5">
+    <div className="anim-panel-reveal flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">
       {/* Header */}
       <div className="flex items-center justify-between">
         <button
           type="button"
           onClick={onBack}
-          className="btn-tactile flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          className="btn-tactile -ml-1.5 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back
@@ -68,7 +68,7 @@ export function PlayCoachPanel({
           onClick={onToggleVoice}
           aria-label={voiceEnabled ? "Mute voiceover" : "Enable voiceover"}
           title={voiceEnabled ? "Voiceover On" : "Voiceover Muted"}
-          className="btn-tactile rounded-lg p-1.5 hover:bg-[var(--surface-subtle)]"
+          className="btn-tactile -mr-1.5 rounded-lg p-1.5 hover:bg-[var(--surface-subtle)]"
         >
           {voiceEnabled ? (
             <Volume2 className={`h-4 w-4 ${speaking ? "animate-pulse text-emerald-500" : "text-emerald-600 dark:text-emerald-400"}`} />

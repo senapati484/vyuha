@@ -2387,8 +2387,8 @@ export function VyuhaApp() {
             />
           ) : (
           <main
-            className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-4 px-3 py-3 sm:px-5 lg:justify-center lg:gap-7 lg:py-6 ${
-              zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_376px]"
+            className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-4 px-3 py-3 sm:px-5 lg:items-stretch lg:justify-center lg:gap-6 lg:py-5 ${
+              zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_380px]"
             }`}
           >
           {/* Hero Board Stage */}
@@ -2597,7 +2597,7 @@ export function VyuhaApp() {
           </section>
 
           {/* Streamlined Right Panel (Full Bots/Coach Picker OR 3-Tab Analysis) */}
-          <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-[0_10px_32px_-18px_rgba(15,23,42,0.28)] dark:shadow-[0_14px_40px_-18px_rgba(0,0,0,0.65)] lg:h-[708px]`}>
+          <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 shadow-[0_10px_32px_-18px_rgba(15,23,42,0.28)] dark:shadow-[0_14px_40px_-18px_rgba(0,0,0,0.65)] lg:h-0 lg:min-h-full lg:overflow-hidden`}>
             {!isOnlineMode && rightMode === "bots" ? (
               <PlayBotsPanel
                 selectedBot={modalBot}
