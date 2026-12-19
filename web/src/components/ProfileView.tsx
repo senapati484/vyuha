@@ -521,7 +521,13 @@ export function ProfileView({
                   {theme.label}
                 </span>
               </div>
-              <div className="grid grid-cols-4 grid-rows-2 overflow-hidden rounded-lg ring-1 ring-black/15">
+              <div className="relative grid grid-cols-4 grid-rows-2 overflow-hidden rounded-lg ring-1 ring-black/15">
+                {prefs.boardFinish !== "clean" && (
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 z-10 board-finish-${prefs.boardFinish}`}
+                  />
+                )}
                 {(["bq", "bb", "bn", "bp", "wk", "wr", "wq", "wn"] as const).map((code, idx) => {
                   const isLight = (Math.floor(idx / 4) + (idx % 4)) % 2 === 0;
                   return (
@@ -530,7 +536,7 @@ export function ProfileView({
                       className="flex aspect-square items-center justify-center"
                       style={{ backgroundColor: isLight ? theme.light : theme.dark }}
                     >
-                      <ChessPiece code={code} pieceSet={prefs.pieceSet} className="h-[85%] w-[85%]" />
+                      <ChessPiece code={code} pieceSet={prefs.pieceSet} className="relative z-20 h-[85%] w-[85%]" />
                     </div>
                   );
                 })}

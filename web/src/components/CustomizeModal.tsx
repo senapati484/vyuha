@@ -5,7 +5,9 @@ import { Check, Moon, Sun, Volume2, VolumeX, X } from "lucide-react";
 import { ChessPiece, PieceCode } from "./pieces";
 import {
   AnimMode,
+  BOARD_FINISHES,
   BOARD_THEMES,
+  BlindfoldMode,
   BoardThemeId,
   CoordMode,
   PIECE_SETS,
@@ -138,36 +140,66 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
         <div className="mt-4 grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-y-auto sm:grid-cols-[1fr_224px]">
           <div className="space-y-3">
             {tab === "boards" && (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((id) => {
-                  const t = BOARD_THEMES[id];
-                  const active = prefs.boardTheme === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => onChange({ boardTheme: id })}
-                      className={`btn-tactile relative flex flex-col items-center gap-2 rounded-xl p-2.5 ring-1 transition-colors ${
-                        active
-                          ? "bg-emerald-500/10 ring-2 ring-emerald-500"
-                          : "bg-[var(--surface-subtle)]/40 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
-                      }`}
-                    >
-                      <span className="grid h-14 w-14 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
-                        <span style={{ backgroundColor: t.light }} />
-                        <span style={{ backgroundColor: t.dark }} />
-                        <span style={{ backgroundColor: t.dark }} />
-                        <span style={{ backgroundColor: t.light }} />
-                      </span>
-                      <span className="text-xs font-semibold">{t.label}</span>
-                      {active && (
-                        <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
-                          <Check className="h-2.5 w-2.5" />
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(Object.keys(BOARD_THEMES) as BoardThemeId[]).map((id) => {
+                    const t = BOARD_THEMES[id];
+                    const active = prefs.boardTheme === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onChange({ boardTheme: id })}
+                        className={`btn-tactile relative flex flex-col items-center gap-1.5 rounded-xl p-2 ring-1 transition-colors ${
+                          active
+                            ? "bg-emerald-500/10 ring-2 ring-emerald-500"
+                            : "bg-[var(--surface-subtle)]/40 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                        }`}
+                      >
+                        <span className="grid h-12 w-12 grid-cols-2 grid-rows-2 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/15">
+                          <span style={{ backgroundColor: t.light }} />
+                          <span style={{ backgroundColor: t.dark }} />
+                          <span style={{ backgroundColor: t.dark }} />
+                          <span style={{ backgroundColor: t.light }} />
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
+                        <span className="text-[11px] font-semibold">{t.label}</span>
+                        {active && (
+                          <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                            <Check className="h-2.5 w-2.5" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Surface finish
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {BOARD_FINISHES.map((fin) => {
+                      const active = prefs.boardFinish === fin.id;
+                      return (
+                        <button
+                          key={fin.id}
+                          type="button"
+                          onClick={() => onChange({ boardFinish: fin.id })}
+                          className={`btn-tactile rounded-xl px-2.5 py-2 text-left ring-1 transition-colors ${
+                            active
+                              ? "bg-emerald-500/10 ring-2 ring-emerald-500"
+                              : "bg-[var(--surface-subtle)]/45 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                          }`}
+                        >
+                          <div className="text-xs font-bold">{fin.label}</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {fin.tagline}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -180,21 +212,28 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                       key={set.id}
                       type="button"
                       onClick={() => onChange({ pieceSet: set.id })}
-                      className={`btn-tactile flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left ring-1 transition-colors ${
+                      className={`btn-tactile flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left ring-1 transition-colors ${
                         active
                           ? "bg-emerald-500/10 ring-2 ring-emerald-500"
                           : "bg-[var(--surface-subtle)]/40 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
                       }`}
                     >
-                      <div>
-                        <p className="text-xs font-bold">{set.label}</p>
-                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">{set.tagline}</p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-bold">{set.label}</p>
+                          <span className="rounded bg-black/5 px-1 py-0.5 font-mono text-[8.5px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                            {set.license}
+                          </span>
+                        </div>
+                        <p className="truncate text-[10.5px] text-slate-500 dark:text-slate-400">
+                          {set.tagline}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-0.5 rounded-lg bg-[var(--surface-elevated)] px-2 py-1 ring-1 ring-[var(--border-hairline)]">
-                        <ChessPiece code="wk" pieceSet={set.id} className="h-8 w-8" />
-                        <ChessPiece code="wq" pieceSet={set.id} className="h-8 w-8" />
-                        <ChessPiece code="bn" pieceSet={set.id} onDark={prefs.dark} className="h-8 w-8" />
-                        <ChessPiece code="bp" pieceSet={set.id} onDark={prefs.dark} className="h-8 w-8" />
+                      <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--surface-elevated)] px-2 py-1 ring-1 ring-[var(--border-hairline)]">
+                        <ChessPiece code="wk" pieceSet={set.id} className="h-7 w-7" />
+                        <ChessPiece code="wq" pieceSet={set.id} className="h-7 w-7" />
+                        <ChessPiece code="bn" pieceSet={set.id} onDark={prefs.dark} className="h-7 w-7" />
+                        <ChessPiece code="bp" pieceSet={set.id} onDark={prefs.dark} className="h-7 w-7" />
                       </div>
                     </button>
                   );
@@ -260,6 +299,46 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                   </div>
                 </div>
 
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Blindfold training
+                  </p>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1 text-xs font-semibold">
+                    {(
+                      [
+                        ["off", "Off"],
+                        ["discs", "Discs"],
+                        ["full", "Full"],
+                      ] as Array<[BlindfoldMode, string]>
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => onChange({ blindfoldMode: mode })}
+                        className={`btn-tactile rounded-lg py-1.5 ${
+                          prefs.blindfoldMode === mode
+                            ? "bg-[var(--surface-elevated)] shadow-sm"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ToggleRow
+                  label="Square control heatmap (M)"
+                  hint="Blue/red attack balance overlay (off in live matches)"
+                  checked={prefs.showHeatmap}
+                  onToggle={() => onChange({ showHeatmap: !prefs.showHeatmap })}
+                />
+                <ToggleRow
+                  label="Hover threat arrows"
+                  hint="Always show attack/defense lines on hover (or hold Shift)"
+                  checked={prefs.showHoverThreats}
+                  onToggle={() => onChange({ showHoverThreats: !prefs.showHoverThreats })}
+                />
                 <ToggleRow
                   label="Highlight last move"
                   hint="Tint origin and destination squares"
@@ -314,7 +393,13 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                     ))}
                   </div>
                 )}
-                <div className="grid aspect-square flex-1 grid-cols-3 grid-rows-3 overflow-hidden rounded-lg ring-1 ring-black/15">
+                <div className="relative grid aspect-square flex-1 grid-cols-3 grid-rows-3 overflow-hidden rounded-lg ring-1 ring-black/15">
+                  {prefs.boardFinish !== "clean" && (
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 z-10 board-finish-${prefs.boardFinish}`}
+                    />
+                  )}
                   {PREVIEW_PIECES.map((code, idx) => {
                     const r = Math.floor(idx / 3);
                     const c = idx % 3;
@@ -350,11 +435,21 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                             {PREVIEW_FILES[c]}
                           </span>
                         )}
-                        {code && (
+                        {code && prefs.blindfoldMode === "discs" && (
+                          <span
+                            aria-hidden="true"
+                            className={`h-[56%] w-[56%] rounded-full shadow-sm ring-2 ${
+                              code[0] === "w"
+                                ? "bg-gradient-to-br from-[#fcfaf4] to-[#cfc4ac] ring-[#1e293b]/70"
+                                : "bg-gradient-to-br from-[#3b4a5e] to-[#0f172a] ring-white/45"
+                            }`}
+                          />
+                        )}
+                        {code && prefs.blindfoldMode === "off" && (
                           <ChessPiece
                             code={code}
                             pieceSet={prefs.pieceSet}
-                            className="h-[86%] w-[86%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.2)]"
+                            className="relative z-20 h-[86%] w-[86%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.2)]"
                           />
                         )}
                       </div>
@@ -374,8 +469,8 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
               )}
             </div>
             <p className="text-center font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
-              {theme.label} · {PIECE_SETS.find((s) => s.id === prefs.pieceSet)?.label} ·{" "}
-              {prefs.coordMode}
+              {theme.label} · {prefs.boardFinish} ·{" "}
+              {PIECE_SETS.find((s) => s.id === prefs.pieceSet)?.label}
             </p>
           </div>
         </div>

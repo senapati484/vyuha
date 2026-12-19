@@ -1,9 +1,28 @@
-// Board themes, piece sets, animation speed, and UI preferences persisted in localStorage.
+// Board themes, material finishes, piece sets, animation speed, overlays, and UI preferences.
 
-export type BoardThemeId = "jade" | "walnut" | "slate" | "sandstone" | "dusk" | "espresso";
-export type PieceSetId = "chaturanga" | "ivory" | "gilded";
+export type BoardThemeId =
+  | "jade"
+  | "walnut"
+  | "slate"
+  | "sandstone"
+  | "dusk"
+  | "espresso"
+  | "manuscript"
+  | "obsidian";
+
+export type BoardFinish = "clean" | "wood" | "marble" | "glass";
+
+export type PieceSetId =
+  | "chaturanga"
+  | "ivory"
+  | "gilded"
+  | "chessnut"
+  | "meridian"
+  | "fantasy";
+
 export type CoordMode = "inside" | "outside" | "off";
 export type AnimMode = "normal" | "snappy" | "off";
+export type BlindfoldMode = "off" | "discs" | "full";
 
 export interface BoardTheme {
   id: BoardThemeId;
@@ -70,18 +89,53 @@ export const BOARD_THEMES: Record<BoardThemeId, BoardTheme> = {
     lastDark: "#998042",
     select: "rgba(16, 185, 129, 0.38)",
   },
+  manuscript: {
+    id: "manuscript",
+    label: "Manuscript",
+    light: "#f2e6cf",
+    dark: "#a45a46",
+    lastLight: "#efd27a",
+    lastDark: "#c58f48",
+    select: "rgba(234, 88, 12, 0.36)",
+  },
+  obsidian: {
+    id: "obsidian",
+    label: "Obsidian",
+    light: "#c7d2df",
+    dark: "#2d3b4d",
+    lastLight: "#b4cd89",
+    lastDark: "#4e7a6d",
+    select: "rgba(16, 185, 129, 0.42)",
+  },
 };
+
+export interface BoardFinishMeta {
+  id: BoardFinish;
+  label: string;
+  tagline: string;
+}
+
+export const BOARD_FINISHES: BoardFinishMeta[] = [
+  { id: "clean", label: "Clean", tagline: "Matte classic" },
+  { id: "wood", label: "Wood", tagline: "Fine grain" },
+  { id: "marble", label: "Marble", tagline: "Veined stone" },
+  { id: "glass", label: "Glass", tagline: "Frosted sheen" },
+];
 
 export interface PieceSetMeta {
   id: PieceSetId;
   label: string;
   tagline: string;
+  license: string;
 }
 
 export const PIECE_SETS: PieceSetMeta[] = [
-  { id: "chaturanga", label: "Vyuha", tagline: "Sculpted & shaded" },
-  { id: "ivory", label: "Studio", tagline: "Crisp flat vector" },
-  { id: "gilded", label: "Bronze", tagline: "Warm metallic sheen" },
+  { id: "chaturanga", label: "Vyuha", tagline: "Sculpted & shaded original", license: "MIT" },
+  { id: "ivory", label: "Studio", tagline: "Crisp flat vector original", license: "MIT" },
+  { id: "gilded", label: "Bronze", tagline: "Warm metallic sheen original", license: "MIT" },
+  { id: "chessnut", label: "Chessnut", tagline: "Balanced tournament classic", license: "Apache 2.0" },
+  { id: "meridian", label: "Meridian 1952", tagline: "Shaded vintage print style", license: "CC0" },
+  { id: "fantasy", label: "Fantasy", tagline: "Expressive sculpted vector", license: "MIT" },
 ];
 
 export const ANIM_DURATION_MS: Record<AnimMode, number> = {
@@ -92,10 +146,14 @@ export const ANIM_DURATION_MS: Record<AnimMode, number> = {
 
 export interface UiPreferences {
   boardTheme: BoardThemeId;
+  boardFinish: BoardFinish;
   pieceSet: PieceSetId;
   coordMode: CoordMode;
   highlightLastMove: boolean;
   animMode: AnimMode;
+  blindfoldMode: BlindfoldMode;
+  showHeatmap: boolean;
+  showHoverThreats: boolean;
   showCoords: boolean; // kept synced with coordMode !== "off" for backwards compat
   soundOn: boolean;
   botBanter: boolean;
@@ -105,10 +163,14 @@ export interface UiPreferences {
 
 export const DEFAULT_PREFS: UiPreferences = {
   boardTheme: "jade",
+  boardFinish: "clean",
   pieceSet: "chaturanga",
   coordMode: "inside",
   highlightLastMove: true,
   animMode: "normal",
+  blindfoldMode: "off",
+  showHeatmap: false,
+  showHoverThreats: false,
   showCoords: true,
   soundOn: true,
   botBanter: true,
@@ -117,6 +179,18 @@ export const DEFAULT_PREFS: UiPreferences = {
 };
 
 const STORAGE_KEY = "vyuha_ui_prefs_v1";
+
+const VALID_PIECE_SETS = new Set<PieceSetId>([
+  "chaturanga",
+  "ivory",
+  "gilded",
+  "chessnut",
+  "meridian",
+  "fantasy",
+]);
+
+const VALID_FINISHES = new Set<BoardFinish>(["clean", "wood", "marble", "glass"]);
+const VALID_BLINDFOLD = new Set<BlindfoldMode>(["off", "discs", "full"]);
 
 export function loadPreferences(): UiPreferences {
   if (typeof window === "undefined") return DEFAULT_PREFS;
@@ -132,19 +206,37 @@ export function loadPreferences(): UiPreferences {
         ? "inside"
         : "off";
     const pieceSet: PieceSetId =
-      parsed.pieceSet === "chaturanga" || parsed.pieceSet === "ivory" || parsed.pieceSet === "gilded"
+      parsed.pieceSet && VALID_PIECE_SETS.has(parsed.pieceSet)
         ? parsed.pieceSet
         : DEFAULT_PREFS.pieceSet;
+    const boardFinish: BoardFinish =
+      parsed.boardFinish && VALID_FINISHES.has(parsed.boardFinish)
+        ? parsed.boardFinish
+        : DEFAULT_PREFS.boardFinish;
+    const blindfoldMode: BlindfoldMode =
+      parsed.blindfoldMode && VALID_BLINDFOLD.has(parsed.blindfoldMode)
+        ? parsed.blindfoldMode
+        : DEFAULT_PREFS.blindfoldMode;
     return {
-      boardTheme: parsed.boardTheme && parsed.boardTheme in BOARD_THEMES ? parsed.boardTheme : DEFAULT_PREFS.boardTheme,
+      boardTheme:
+        parsed.boardTheme && parsed.boardTheme in BOARD_THEMES
+          ? parsed.boardTheme
+          : DEFAULT_PREFS.boardTheme,
+      boardFinish,
       pieceSet,
       coordMode,
       highlightLastMove:
-        typeof parsed.highlightLastMove === "boolean" ? parsed.highlightLastMove : DEFAULT_PREFS.highlightLastMove,
+        typeof parsed.highlightLastMove === "boolean"
+          ? parsed.highlightLastMove
+          : DEFAULT_PREFS.highlightLastMove,
       animMode:
         parsed.animMode === "snappy" || parsed.animMode === "off" || parsed.animMode === "normal"
           ? parsed.animMode
           : DEFAULT_PREFS.animMode,
+      blindfoldMode,
+      showHeatmap: typeof parsed.showHeatmap === "boolean" ? parsed.showHeatmap : false,
+      showHoverThreats:
+        typeof parsed.showHoverThreats === "boolean" ? parsed.showHoverThreats : false,
       showCoords: coordMode !== "off",
       soundOn: typeof parsed.soundOn === "boolean" ? parsed.soundOn : DEFAULT_PREFS.soundOn,
       botBanter: typeof parsed.botBanter === "boolean" ? parsed.botBanter : DEFAULT_PREFS.botBanter,

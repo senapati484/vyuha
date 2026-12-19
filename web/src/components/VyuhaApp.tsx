@@ -10,7 +10,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Crosshair,
+  Eye,
+  EyeOff,
   Flag,
+  Grid3x3,
   Handshake,
   History,
   Lightbulb,
@@ -1892,7 +1896,9 @@ export function VyuhaApp() {
       else if (e.key.toLowerCase() === "f") setOrientation((o) => (o === "w" ? "b" : "w"));
       else if (e.key.toLowerCase() === "u") handleTakeback();
       else if (e.key.toLowerCase() === "h") handleHint();
-      else if (e.key.toLowerCase() === "z") setZenMode((z) => !z);
+      else if (e.key.toLowerCase() === "m" && !isOnlineFairPlayLock) {
+        updatePrefs({ showHeatmap: !prefs.showHeatmap });
+      } else if (e.key.toLowerCase() === "z") setZenMode((z) => !z);
       else if (e.key === "Escape") setPremove(null);
     };
     window.addEventListener("keydown", onKey);
@@ -1906,6 +1912,9 @@ export function VyuhaApp() {
     showOnlineLobby,
     showChooseCoach,
     showShortcuts,
+    isOnlineFairPlayLock,
+    prefs.showHeatmap,
+    updatePrefs,
     handleTakeback,
     handleHint,
   ]);
@@ -2353,7 +2362,17 @@ export function VyuhaApp() {
                 orientation={orientation}
                 terminalLabel={isOnlineFairPlayLock ? "Live" : evalBarData.terminalLabel}
               />
-              <div className="relative flex-1 rounded-2xl bg-[#e3dfd4] p-1.5 shadow-[0_22px_50px_-22px_rgba(0,0,0,0.42)] ring-1 ring-black/10 dark:bg-[#0e1522] dark:shadow-[0_26px_60px_-22px_rgba(0,0,0,0.78)] dark:ring-white/10">
+              <div
+                className={`relative flex-1 rounded-2xl p-1.5 transition-colors ${
+                  prefs.boardFinish === "wood"
+                    ? "bg-[#71492f] shadow-[0_24px_54px_-20px_rgba(32,16,6,0.68)] ring-1 ring-amber-200/20"
+                    : prefs.boardFinish === "marble"
+                    ? "bg-[#cbd5e1] shadow-[0_24px_54px_-20px_rgba(15,23,42,0.52)] ring-1 ring-white/40 dark:bg-[#1f2937] dark:ring-white/15"
+                    : prefs.boardFinish === "glass"
+                    ? "bg-white/20 shadow-[0_24px_60px_-20px_rgba(16,185,129,0.22)] ring-1 ring-white/35 backdrop-blur-md dark:bg-white/[0.06] dark:ring-white/20"
+                    : "bg-[#e3dfd4] shadow-[0_22px_50px_-22px_rgba(0,0,0,0.42)] ring-1 ring-black/10 dark:bg-[#0e1522] dark:shadow-[0_26px_60px_-22px_rgba(0,0,0,0.78)] dark:ring-white/10"
+                }`}
+              >
                 <ChessBoard
                   fen={viewedFen}
                   orientation={orientation}
@@ -2370,8 +2389,13 @@ export function VyuhaApp() {
                   hintArrow={isOnlineFairPlayLock ? null : effectiveHintArrow}
                   reviewBadge={isOnlineFairPlayLock ? null : currentPlyReview?.classification ?? null}
                   themeId={prefs.boardTheme}
+                  boardFinish={prefs.boardFinish}
                   pieceSet={prefs.pieceSet}
                   animMode={prefs.animMode}
+                  blindfoldMode={prefs.blindfoldMode}
+                  showHeatmap={!isOnlineFairPlayLock && prefs.showHeatmap}
+                  showHoverThreats={!isOnlineFairPlayLock && prefs.showHoverThreats}
+                  allowShiftThreats={!isOnlineFairPlayLock}
                   coordMode={prefs.coordMode}
                   highlightLastMove={prefs.highlightLastMove}
                   onMove={handlePlayerMove}
@@ -2466,6 +2490,70 @@ export function VyuhaApp() {
             </div>
 
             {renderStrip(bottomColor, bottomIsBot)}
+
+            {/* Compact Tactical Overlay Strip (hidden in live online games for fair play) */}
+            {!isOnlineFairPlayLock && !zenMode && (
+              <div className="flex flex-wrap items-center justify-end gap-1.5 px-0.5 text-[10.5px] font-semibold">
+                <button
+                  type="button"
+                  title="Toggle Square Control Heatmap (M)"
+                  aria-pressed={prefs.showHeatmap}
+                  onClick={() => updatePrefs({ showHeatmap: !prefs.showHeatmap })}
+                  className={`btn-tactile flex items-center gap-1 rounded-lg px-2 py-1 ring-1 transition-colors ${
+                    prefs.showHeatmap
+                      ? "bg-sky-500/18 text-sky-700 ring-sky-500/45 dark:text-sky-300"
+                      : "bg-[var(--surface-panel)]/70 text-slate-500 ring-[var(--border-hairline)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  <Grid3x3 className="h-3 w-3" />
+                  Heatmap
+                </button>
+                <button
+                  type="button"
+                  title="Toggle Hover Threat & Defense Arrows (or hold Shift)"
+                  aria-pressed={prefs.showHoverThreats}
+                  onClick={() => updatePrefs({ showHoverThreats: !prefs.showHoverThreats })}
+                  className={`btn-tactile flex items-center gap-1 rounded-lg px-2 py-1 ring-1 transition-colors ${
+                    prefs.showHoverThreats
+                      ? "bg-amber-500/18 text-amber-700 ring-amber-500/45 dark:text-amber-300"
+                      : "bg-[var(--surface-panel)]/70 text-slate-500 ring-[var(--border-hairline)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  <Crosshair className="h-3 w-3" />
+                  Threats
+                </button>
+                <button
+                  type="button"
+                  title="Cycle Blindfold Mode (Off → Discs → Full)"
+                  onClick={() =>
+                    updatePrefs({
+                      blindfoldMode:
+                        prefs.blindfoldMode === "off"
+                          ? "discs"
+                          : prefs.blindfoldMode === "discs"
+                          ? "full"
+                          : "off",
+                    })
+                  }
+                  className={`btn-tactile flex items-center gap-1 rounded-lg px-2 py-1 ring-1 transition-colors ${
+                    prefs.blindfoldMode !== "off"
+                      ? "bg-emerald-500/18 text-emerald-700 ring-emerald-500/45 dark:text-emerald-300"
+                      : "bg-[var(--surface-panel)]/70 text-slate-500 ring-[var(--border-hairline)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  {prefs.blindfoldMode === "full" ? (
+                    <EyeOff className="h-3 w-3" />
+                  ) : (
+                    <Eye className="h-3 w-3" />
+                  )}
+                  {prefs.blindfoldMode === "off"
+                    ? "Blindfold"
+                    : prefs.blindfoldMode === "discs"
+                    ? "Discs"
+                    : "Full Blind"}
+                </button>
+              </div>
+            )}
           </section>
 
           {/* Streamlined Right Panel (3 Tabs) */}
@@ -3329,6 +3417,8 @@ export function VyuhaApp() {
                   ["← / →", "Step moves"],
                   ["Home / End", "Start / Latest"],
                   ["H", "Hint"],
+                  ["M", "Square control heatmap"],
+                  ["Shift+Hover", "Threat & defense arrows"],
                   ["U", "Undo / Takeback"],
                   ["F", "Flip board"],
                   ["Z", "Focus mode"],

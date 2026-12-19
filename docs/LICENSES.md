@@ -19,7 +19,11 @@ Every code dependency, external tool, opening book, piece set, and sound asset m
 | `lucide-react` | ISC | Installed (Phase 5) — UI icons |
 | `react-chessboard` v5+ | MIT | Not used — replaced with custom zero-dep SVG board (`ChessBoard.tsx`) |
 | `lichess-org/chess-openings` (`a.tsv`–`e.tsv` subset) | CC0-1.0 (Public Domain) | Included in `web/src/lib/openings.ts` (Phase 9) |
-| Piece SVGs (`web/src/components/pieces.tsx`) | Original / MIT | Built (Phase 5) — Chaturanga-inspired geometric SVGs, zero chess.com art |
+| Piece SVGs (`web/src/components/pieces.tsx`) | Original / MIT | Built (Phase 5) — `chaturanga` (Vyuha), `ivory` (Studio), `gilded` (Bronze), zero chess.com art |
+| `web/public/pieces/chessnut/` (`chessnut`) | Apache 2.0 | Alexis Luengas (`LexLuengas/chessnut-pieces`, fetched via `lichess-org/lila`) |
+| `web/public/pieces/meridian/` (`meridian_shaded`) | CC0 1.0 (Public Domain) | Martin Sedlák (`kmar/chess_svg_piece_sets`) |
+| `web/public/pieces/fantasy/` (`fantasy`) | MIT | Maurizio Monge (`maurimo/chess-art`, fetched via `lichess-org/lila`) |
+| Procedural board finishes (`globals.css`) | Original / MIT | Pure CSS / inline SVG noise gradients (`wood`, `marble`, `glass`) |
 | Sound effects (`web/src/lib/sounds.ts`) | Original / MIT | Built (Phase 5) — Web Audio API synthesized tones, zero external files |
 
 ## Excluded Libraries

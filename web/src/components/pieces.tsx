@@ -21,11 +21,27 @@ interface PieceProps {
   pieceSet?: PieceSetId;
 }
 
+const EXTERNAL_SVG_SETS = new Set<PieceSetId>(["chessnut", "meridian", "fantasy"]);
+
 export function ChessPiece({ code, className, onDark, pieceSet = "chaturanga" }: PieceProps) {
   const rawId = useId();
   const gid = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
   const isWhite = code[0] === "w";
   const kind = code[1];
+
+  if (EXTERNAL_SVG_SETS.has(pieceSet)) {
+    const contrastClass =
+      onDark && !isWhite ? " drop-shadow-[0_0_1.2px_rgba(226,232,240,0.85)]" : "";
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={`/pieces/${pieceSet}/${code}.svg`}
+        alt=""
+        draggable={false}
+        className={`pointer-events-none select-none object-contain${contrastClass} ${className ?? ""}`}
+      />
+    );
+  }
 
   // Palette per original set
   const palette = (() => {

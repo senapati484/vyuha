@@ -8,10 +8,13 @@ import {
   ANIM_DURATION_MS,
   AnimMode,
   BOARD_THEMES,
+  BlindfoldMode,
+  BoardFinish,
   BoardThemeId,
   CoordMode,
   PieceSetId,
 } from "@/lib/preferences";
+import { computeControlMap, computeHoverVectors } from "@/lib/boardOverlays";
 import { MoveClass } from "@/lib/review";
 
 export interface Arrow {
@@ -39,8 +42,13 @@ interface ChessBoardProps {
   hintArrow?: Arrow | null;
   reviewBadge?: MoveClass | null;
   themeId: BoardThemeId;
+  boardFinish?: BoardFinish;
   pieceSet?: PieceSetId;
   animMode: AnimMode;
+  blindfoldMode?: BlindfoldMode;
+  showHeatmap?: boolean;
+  showHoverThreats?: boolean;
+  allowShiftThreats?: boolean;
   coordMode?: CoordMode;
   highlightLastMove?: boolean;
   showCoords?: boolean;
@@ -129,6 +137,7 @@ interface MoveRipple {
   from: string;
   to: string;
   isCapture: boolean;
+  isMajorCapture: boolean;
 }
 
 interface BoardAnimState {
@@ -301,6 +310,7 @@ function reconcileBoardState(
     }
   }
 
+  const isMajorCapture = newGhosts.some((g) => g.code[1] === "q" || g.code[1] === "r");
   const ripple: MoveRipple | null =
     durationMs > 0 && primaryMove
       ? {
@@ -308,6 +318,7 @@ function reconcileBoardState(
           from: primaryMove.from,
           to: primaryMove.to,
           isCapture: newGhosts.length > 0,
+          isMajorCapture,
         }
       : null;
 
@@ -377,8 +388,13 @@ export function ChessBoard({
   hintArrow,
   reviewBadge = null,
   themeId,
+  boardFinish = "clean",
   pieceSet = "chaturanga",
   animMode,
+  blindfoldMode = "off",
+  showHeatmap = false,
+  showHoverThreats = false,
+  allowShiftThreats = false,
   coordMode,
   highlightLastMove = true,
   showCoords = true,
@@ -405,9 +421,39 @@ export function ChessBoard({
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string; color: "w" | "b" } | null>(null);
   const [userArrows, setUserArrows] = useState<Arrow[]>([]);
   const [markedSquares, setMarkedSquares] = useState<Set<string>>(new Set());
+  const [hoverSq, setHoverSq] = useState<Square | null>(null);
+  const [shiftHeld, setShiftHeld] = useState(false);
 
   const pieces = useMemo(() => parseBoard(fen), [fen]);
   const chess = useMemo(() => new Chess(fen), [fen]);
+  const controlMap = useMemo(
+    () => (showHeatmap ? computeControlMap(fen) : null),
+    [showHeatmap, fen]
+  );
+  const hoverVectors = useMemo(() => {
+    if (!hoverSq || (!showHoverThreats && !(allowShiftThreats && shiftHeld))) return [];
+    return computeHoverVectors(fen, hoverSq);
+  }, [hoverSq, showHoverThreats, allowShiftThreats, shiftHeld, fen]);
+
+  const hoveredControl = hoverSq && controlMap ? controlMap.get(hoverSq) ?? null : null;
+
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift") setShiftHeld(true);
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift") setShiftHeld(false);
+    };
+    const onBlur = () => setShiftHeld(false);
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   // Adjust piece animation state cleanly when FEN or orientation changes (no refs read during render).
   if (animState.fen !== fen || animState.orientation !== orientation) {
@@ -558,6 +604,9 @@ export function ChessBoard({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const sqNow = getSquareFromPointer(e.clientX, e.clientY);
+    if (sqNow !== hoverSq) setHoverSq(sqNow);
+
     const origin = pointerOriginRef.current;
     if (!origin || !boardRef.current) return;
 
@@ -618,7 +667,45 @@ export function ChessBoard({
     }
   };
 
-  const allArrows = hintArrow ? [...userArrows, hintArrow] : userArrows;
+  const threatArrows: Arrow[] = hoverVectors.map((v) => ({
+    from: v.from,
+    to: v.to,
+    color: v.kind === "defend" ? "#10b981" : v.kind === "threat" ? "#ef4444" : "#f59e0b",
+  }));
+  const allArrows = [
+    ...userArrows,
+    ...threatArrows,
+    ...(hintArrow ? [hintArrow] : []),
+  ];
+
+  const renderPieceGlyph = (code: PieceCode, sizeClass: string) => {
+    if (blindfoldMode === "full") {
+      return null;
+    }
+    if (blindfoldMode === "discs") {
+      const isWhite = code[0] === "w";
+      return (
+        <span
+          aria-hidden="true"
+          className={`block rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.34)] ring-2 ${
+            isWhite
+              ? "bg-gradient-to-br from-[#fcfaf4] to-[#cfc4ac] ring-[#1e293b]/70"
+              : "bg-gradient-to-br from-[#3b4a5e] to-[#0f172a] ring-white/45"
+          } ${sizeClass === "h-[92%] w-[92%]" ? "h-[64%] w-[64%]" : "h-[60%] w-[60%]"}`}
+        />
+      );
+    }
+    return <ChessPiece code={code} pieceSet={pieceSet} className={sizeClass} />;
+  };
+
+  const finishOverlayClass =
+    boardFinish === "wood"
+      ? "board-finish-wood"
+      : boardFinish === "marble"
+      ? "board-finish-marble"
+      : boardFinish === "glass"
+      ? "board-finish-glass"
+      : "";
 
   const boardSurface = (
     <div
@@ -629,6 +716,7 @@ export function ChessBoard({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerLeave={() => setHoverSq(null)}
       className="relative aspect-square w-full select-none overflow-hidden rounded-xl shadow-[0_14px_40px_-14px_rgba(0,0,0,0.45)] touch-none ring-1 ring-black/15 dark:ring-white/10"
     >
       {/* Layer 1: Static Board Squares & Highlights */}
@@ -659,6 +747,16 @@ export function ChessBoard({
             ? theme.light
             : theme.dark;
           const labelColor = isLight ? theme.dark : theme.light;
+          const ctrl = controlMap?.get(sq);
+          const ctrlDelta = ctrl ? ctrl.white - ctrl.black : 0;
+          const heatBg =
+            ctrl && (ctrl.white > 0 || ctrl.black > 0)
+              ? ctrlDelta > 0
+                ? `rgba(14, 165, 233, ${Math.min(0.56, 0.14 + ctrlDelta * 0.12)})`
+                : ctrlDelta < 0
+                ? `rgba(244, 63, 94, ${Math.min(0.56, 0.14 + Math.abs(ctrlDelta) * 0.12)})`
+                : "rgba(245, 158, 11, 0.22)"
+              : null;
 
           return (
             <div
@@ -668,6 +766,12 @@ export function ChessBoard({
               className="relative flex items-center justify-center transition-colors duration-150"
               style={{ backgroundColor: squareColor }}
             >
+              {heatBg && (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{ backgroundColor: heatBg }}
+                />
+              )}
               {isSel && (
                 <div
                   className="pointer-events-none absolute inset-0"
@@ -733,6 +837,14 @@ export function ChessBoard({
         })}
       </div>
 
+      {/* Layer 1.5: Procedural Material Finish Overlay (Wood / Marble / Glass) */}
+      {finishOverlayClass && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 z-[5] ${finishOverlayClass}`}
+        />
+      )}
+
       {/* Layer 2: Fading Capture Ghosts */}
       {ghosts.map((g) => {
         const { col, row } = sqToCoords(g.sq, orientation);
@@ -743,7 +855,7 @@ export function ChessBoard({
             style={{ transform: `translate3d(${col * 100}%, ${row * 100}%, 0)` }}
           >
             <div className="anim-capture-ghost flex h-full w-full items-center justify-center">
-              <ChessPiece code={g.code} pieceSet={pieceSet} className="h-[88%] w-[88%]" />
+              {renderPieceGlyph(g.code, "h-[88%] w-[88%]")}
             </div>
           </div>
         );
@@ -776,6 +888,15 @@ export function ChessBoard({
                 }`}
               />
             </div>
+            {ripple.isMajorCapture && (
+              <div
+                key={`maj-${ripple.key}`}
+                className="absolute left-0 top-0 flex h-[12.5%] w-[12.5%] items-center justify-center"
+                style={{ transform: `translate3d(${toC.col * 100}%, ${toC.row * 100}%, 0)` }}
+              >
+                <div className="anim-major-shockwave h-[96%] w-[96%] rounded-full border-2 border-amber-300" />
+              </div>
+            )}
           </div>
         );
       })()}
@@ -812,11 +933,10 @@ export function ChessBoard({
                 key={tp.flightKey ?? "rest"}
                 className={`flex h-full w-full items-center justify-center ${liftClass}`}
               >
-                <ChessPiece
-                  code={tp.code}
-                  pieceSet={pieceSet}
-                  className="h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
-                />
+                {renderPieceGlyph(
+                  tp.code,
+                  "h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
+                )}
               </div>
             </div>
           );
@@ -891,11 +1011,25 @@ export function ChessBoard({
             transform: `translate3d(${effectiveDragState.x}px, ${effectiveDragState.y}px, 0) translate(-50%, -50%) scale(1.09)`,
           }}
         >
-          <ChessPiece
-            code={effectiveDragState.code}
-            pieceSet={pieceSet}
-            className="h-[92%] w-[92%] drop-shadow-[0_10px_14px_rgba(0,0,0,0.38)]"
-          />
+          {renderPieceGlyph(
+            effectiveDragState.code,
+            "h-[92%] w-[92%] drop-shadow-[0_10px_14px_rgba(0,0,0,0.38)]"
+          )}
+        </div>
+      )}
+
+      {/* Square Control Heatmap Hover Readout */}
+      {showHeatmap && hoverSq && hoveredControl && (hoveredControl.white > 0 || hoveredControl.black > 0) && (
+        <div className="pointer-events-none absolute left-2 top-2 z-40 rounded-lg bg-[#0b1019]/85 px-2 py-1 font-mono text-[10px] font-semibold text-white shadow-lg backdrop-blur-sm">
+          <span className="uppercase">{hoverSq}</span>{" "}
+          <span className="text-sky-300">W {hoveredControl.white}</span>
+          {hoveredControl.whiteAttackers.length > 0 && (
+            <span className="text-sky-200/75"> ({hoveredControl.whiteAttackers.slice(0, 3).join(",")})</span>
+          )}{" "}
+          · <span className="text-rose-300">B {hoveredControl.black}</span>
+          {hoveredControl.blackAttackers.length > 0 && (
+            <span className="text-rose-200/75"> ({hoveredControl.blackAttackers.slice(0, 3).join(",")})</span>
+          )}
         </div>
       )}
 
