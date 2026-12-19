@@ -1,14 +1,30 @@
-//! Phase 2.4: Transposition table + staged move ordering (TT, SEE/MVV-LVA, promos, killers, history).
+//! Phase 2.6: Full PVS search with aspiration windows, check extensions, NMP, RFP,
+//! razoring, IIR, futility pruning, LMP, and log-table LMR.
 
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use vyuha_core::{Board, Color, Move, MoveList, Piece};
 
 use crate::ordering::{pick_next_move, score_captures, score_moves, MoveHeuristics};
-use crate::score::{eval_material, mated_in, piece_value, DRAW_SCORE, INFINITY};
+use crate::score::{eval_material, is_mate_score, mated_in, piece_value, DRAW_SCORE, INFINITY, MATE_THRESHOLD};
 use crate::see::see_ge;
 use crate::time::{TimeManager, MAX_PLY};
 use crate::tt::{Bound, TranspositionTable};
+
+/// Precomputed LMR reduction table `[depth][move_index]`.
+fn lmr_table() -> &'static [[u8; 64]; 64] {
+    static LMR: OnceLock<[[u8; 64]; 64]> = OnceLock::new();
+    LMR.get_or_init(|| {
+        let mut table = [[0u8; 64]; 64];
+        for d in 1..64 {
+            for m in 1..64 {
+                let r = 0.75 + (d as f64).ln() * (m as f64).ln() / 2.25;
+                table[d][m] = r.max(0.0) as u8;
+            }
+        }
+        table
+    })
+}
 
 /// Search termination constraints.
 #[derive(Clone, Debug, Default)]
@@ -114,6 +130,7 @@ pub struct Searcher {
 
 impl Searcher {
     pub fn new(hash_mb: usize) -> Self {
+        let _ = lmr_table();
         Self {
             nodes: 0,
             seldepth: 0,
@@ -175,8 +192,41 @@ impl Searcher {
         let mut best_move = root_moves.get(0);
 
         for depth in 1..=max_depth {
-            self.pv.clear_ply(0);
-            let score = self.negamax(board, depth, 0, -INFINITY, INFINITY);
+            // Aspiration windows starting at depth 4 when previous score is not a mate score.
+            let mut delta = 50i32;
+            let (mut alpha, mut beta) = if depth >= 4 && !is_mate_score(best_score) {
+                (best_score - delta, best_score + delta)
+            } else {
+                (-INFINITY, INFINITY)
+            };
+
+            let score = loop {
+                self.pv.clear_ply(0);
+                let s = self.negamax(board, depth, 0, alpha, beta, true);
+                if self.tm.aborted {
+                    break s;
+                }
+                if s <= alpha {
+                    alpha = (alpha - delta).max(-INFINITY);
+                    delta = (delta * 2).min(INFINITY);
+                    if alpha <= -MATE_THRESHOLD {
+                        alpha = -INFINITY;
+                    }
+                } else if s >= beta {
+                    beta = (beta + delta).min(INFINITY);
+                    delta = (delta * 2).min(INFINITY);
+                    if beta >= MATE_THRESHOLD {
+                        beta = INFINITY;
+                    }
+                } else {
+                    break s;
+                }
+                if delta >= 1000 {
+                    alpha = -INFINITY;
+                    beta = INFINITY;
+                }
+            };
+
             if self.tm.aborted && depth > 1 {
                 break;
             }
@@ -203,13 +253,22 @@ impl Searcher {
         }
     }
 
-    fn negamax(&mut self, board: &mut Board, depth: u8, ply: usize, mut alpha: i32, beta: i32) -> i32 {
+    fn negamax(
+        &mut self,
+        board: &mut Board,
+        mut depth: u8,
+        ply: usize,
+        mut alpha: i32,
+        beta: i32,
+        allow_null: bool,
+    ) -> i32 {
         if self.tm.check_abort(self.nodes) {
             return 0;
         }
         let orig_alpha = alpha;
         let is_root = ply == 0;
         let is_pv = beta - alpha > 1;
+        let in_check = board.in_check();
 
         self.nodes += 1;
         if ply as u8 > self.seldepth {
@@ -219,6 +278,11 @@ impl Searcher {
             return eval_material(board);
         }
 
+        // Check extension (capped safely below MAX_PLY).
+        if in_check && ply < MAX_PLY - 4 {
+            depth = depth.saturating_add(1);
+        }
+
         self.pv.clear_ply(ply);
 
         let mut moves = MoveList::new();
@@ -226,7 +290,7 @@ impl Searcher {
 
         // Checkmate / stalemate priority over 50-move / repetition draws.
         if moves.is_empty() {
-            return if board.in_check() {
+            return if in_check {
                 mated_in(ply)
             } else {
                 DRAW_SCORE
@@ -234,7 +298,11 @@ impl Searcher {
         }
 
         // Check draws BEFORE TT cutoff.
-        if !is_root && (board.is_fifty_move_draw() || board.is_repetition(1) || board.is_insufficient_material()) {
+        if !is_root
+            && (board.is_fifty_move_draw()
+                || board.is_repetition(1)
+                || board.is_insufficient_material())
+        {
             return DRAW_SCORE;
         }
 
@@ -256,24 +324,107 @@ impl Searcher {
             return self.qsearch(board, ply, 0, alpha, beta);
         }
 
+        let static_eval = eval_material(board);
+
+        // Forward pruning (only outside PV, not in check, not near mate scores).
+        if !is_pv && !in_check && alpha.abs() < MATE_THRESHOLD && beta.abs() < MATE_THRESHOLD {
+            // Reverse Futility Pruning (RFP / static null-move pruning).
+            if depth <= 6 && static_eval - 85 * depth as i32 >= beta {
+                return static_eval;
+            }
+
+            // Razoring: drop straight into quiescence search at depth 1 if well below alpha.
+            if depth == 1 && static_eval + 350 <= alpha {
+                let q = self.qsearch(board, ply, 0, alpha, beta);
+                if q <= alpha {
+                    return q;
+                }
+            }
+
+            // Null-Move Pruning (NMP) guarded against zugzwang/pawn-only endgames.
+            if allow_null
+                && depth >= 3
+                && static_eval >= beta
+                && board.has_non_pawn_material(board.side())
+            {
+                let reduction = 2 + depth / 4;
+                let next_depth = depth.saturating_sub(1 + reduction);
+                board.make_null_move();
+                let null_score = -self.negamax(board, next_depth, ply + 1, -beta, -beta + 1, false);
+                board.unmake_null_move();
+                if self.tm.aborted {
+                    return 0;
+                }
+                if null_score >= beta && null_score < MATE_THRESHOLD {
+                    return beta;
+                }
+            }
+        }
+
+        // Internal Iterative Reduction (IIR): explore slightly shallower at non-PV nodes without a TT move.
+        if !is_root && !is_pv && depth >= 4 && tt_move.is_none() && !in_check {
+            depth -= 1;
+        }
+
         let mut scores = [0i32; 256];
         score_moves(board, &moves, &mut scores, &self.heuristics, tt_move, ply);
 
         let mut best_score = -INFINITY;
         let mut best_move = Move::NONE;
+        let mut quiets_searched = 0usize;
+        let lmr = lmr_table();
 
         for i in 0..moves.len() {
             let mv = pick_next_move(&mut moves, &mut scores, i);
+            let is_quiet = !mv.is_capture() && !mv.is_promotion();
+
+            // Quiet-move pruning (LMP & futility) at non-PV shallow nodes outside mate windows.
+            if !is_root
+                && !is_pv
+                && !in_check
+                && is_quiet
+                && alpha.abs() < MATE_THRESHOLD
+                && beta.abs() < MATE_THRESHOLD
+                && best_score > -MATE_THRESHOLD
+            {
+                let lmp_limit = 3 + (depth as usize) * (depth as usize);
+                if depth <= 3 && quiets_searched >= lmp_limit {
+                    continue;
+                }
+                if depth <= 2 && static_eval + 120 * depth as i32 <= alpha {
+                    continue;
+                }
+            }
+
             board.make_move(mv);
+            let gives_check = board.in_check();
+            if is_quiet {
+                quiets_searched += 1;
+            }
 
             let score = if i == 0 {
-                // Full window on the first (likely best) move.
-                -self.negamax(board, depth - 1, ply + 1, -beta, -alpha)
+                -self.negamax(board, depth - 1, ply + 1, -beta, -alpha, true)
             } else {
-                // Principal Variation Search: zero-window probe first, re-search on fail-high.
-                let mut s = -self.negamax(board, depth - 1, ply + 1, -alpha - 1, -alpha);
+                // Late Move Reductions (LMR) for quiet non-checking moves after the first few moves.
+                let mut reduction = 0u8;
+                if depth >= 3 && i >= 3 && is_quiet && !in_check && !gives_check {
+                    reduction = lmr[(depth as usize).min(63)][i.min(63)];
+                    if is_pv {
+                        reduction = reduction.saturating_sub(1);
+                    }
+                    reduction = reduction.min(depth.saturating_sub(2));
+                }
+
+                let reduced_depth = depth - 1 - reduction;
+                let mut s = -self.negamax(board, reduced_depth, ply + 1, -alpha - 1, -alpha, true);
+
+                // Re-search at full depth if reduced search beat alpha.
+                if s > alpha && reduction > 0 {
+                    s = -self.negamax(board, depth - 1, ply + 1, -alpha - 1, -alpha, true);
+                }
+                // Full-window re-search if zero-window probe fell inside (alpha, beta).
                 if s > alpha && s < beta {
-                    s = -self.negamax(board, depth - 1, ply + 1, -beta, -alpha);
+                    s = -self.negamax(board, depth - 1, ply + 1, -beta, -alpha, true);
                 }
                 s
             };
@@ -289,11 +440,10 @@ impl Searcher {
                     alpha = score;
                     self.pv.update(ply, mv);
                     if alpha >= beta {
-                        if !mv.is_capture() && !mv.is_promotion() {
+                        if is_quiet {
                             self.heuristics.record_killer(ply, mv);
                             let bonus = (depth as i32) * (depth as i32);
                             self.heuristics.update_history(board.side(), mv, bonus);
-                            // Penalize earlier quiet moves that failed to cause a cutoff.
                             for j in 0..i {
                                 let prev = moves.get(j);
                                 if !prev.is_capture() && !prev.is_promotion() {

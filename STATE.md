@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 1 — Board Representation & Move Generation (`vyuha-core`)
-- **Next Phase:** Phase 2 — Search Core (`vyuha-search`)
+- **Completed Phase:** Phase 2 — Search Core (`vyuha-search`)
+- **Next Phase:** Phase 3 — Tapered Hand-Written Evaluation (`vyuha-search::eval::hce`)
 
 ## Repository Layout
 ```text
@@ -13,7 +13,7 @@ Vyuha/
 │   ├── Cargo.toml                  # Rust workspace (edition 2021, MIT, release fat LTO)
 │   └── crates/
 │       ├── vyuha-core/             # Bitboards, fancy magic movegen, Zobrist, perft (Phase 1 DONE)
-│       ├── vyuha-search/           # Tapered HCE + NNUE, PVS search, trace, mistake model (scaffold)
+│       ├── vyuha-search/           # PVS, TT, SEE, LMR, pruning, bench, tactics tests (Phase 2 DONE)
 │       ├── vyuha-uci/              # Native CLI binary `vyuha` (scaffold)
 │       └── vyuha-wasm/             # cdylib + rlib for single-threaded chunked WASM (scaffold)
 ├── web/                            # Next.js 16.5.3 App Router, React 19.3.1, TypeScript, Tailwind 4.3.3
@@ -34,6 +34,7 @@ Vyuha/
 ## Key Verified Commands
 - `make test` — runs `cargo test --workspace` (4 crates)
 - `make build` — builds `engine/target/release/vyuha`
+- `make bench` — runs deterministic fixed-depth `vyuha bench 8` (20 positions)
 - `make web` — starts Next.js dev server (`npm run dev` in `web/`)
 - `make web-build` — builds production Next.js bundle (`npm run build` in `web/`)
 - `make check` — runs Rust tests + `npm run lint` in `web/`
@@ -59,14 +60,17 @@ Vyuha/
 - `startpos perft(5) + perft(6)` (`123,925,933` nodes) in **`0.354s`** release (~350M NPS on Apple M2, target `< 10s`)
 - Perft suites verified: startpos 0–6, Kiwipete 1–4, CPW Positions 3–6, Promotion Stress Position 7 (`n1n5/PPPk4/...`)
 
-## Next Step (Phase 2)
-In `vyuha-search` (one commit per step with deterministic fixed-depth `bench` numbers):
-1. Negamax + alpha-beta + material eval + mate scoring (`MATE - ply`) + draw detection.
-2. Iterative deepening + time manager (`movetime`, `wtime/btime/winc/binc`, `movestogo`, `depth`, `nodes`, `Move Overhead`).
-3. Quiescence search (captures + promotions, stand-pat, delta pruning, check awareness).
-4. SEE (Static Exchange Evaluation).
-5. Transposition table (power-of-2, Zobrist, depth-preferred/age replacement, mate normalization).
-6. Staged move ordering (TT → SEE/MVV-LVA captures → promotions → killers → history → losing captures).
-7. PVS + triangular PV table.
-8. Aspiration windows, check extensions, NMP (zugzwang guard), RFP, futility, razoring, IIR, LMP, LMR.
-- Exit check: solves 20/20 mate-in-2 puzzles; fixed-depth `bench` is 100% deterministic.
+## Phase 2 Verified Benchmarks & Tests (Progression)
+- 2.1 Negamax + alpha-beta + material: `bench 4` = `1,588,477` nodes (`319 ms`, `4.98M NPS`)
+- 2.2 Iterative deepening + TimeManager + PV table: `bench 4` = `1,749,016` nodes (`344 ms`, `5.08M NPS`)
+- 2.3 SEE + QSearch (un-ordered): `bench 4` = `531,732,552` nodes (`38.1 s`, `13.94M NPS`)
+- 2.4 TT + Staged move ordering (MVV-LVA, SEE, killers, history): `bench 4` = `180,045` nodes; `bench 6` = `5,033,775` nodes (`654 ms`)
+- 2.5 PVS: `bench 6` = `3,203,904` nodes (`316 ms`, `10.14M NPS`)
+- 2.6 Aspiration, check ext, NMP, RFP, razoring (d1), IIR (!is_pv), futility, LMP, LMR: **`bench 6` = `145,199` nodes (`21 ms`)**, **`bench 8` = `789,355` nodes (`90 ms`, `8.77M NPS`)**
+- Tests: 20/20 mate-in-2 puzzles pass, checkmate-over-50-move passes, deterministic `bench` passes, 3 SEE tests pass, TT mate-normalization test passes (0 warnings).
+
+## Next Step (Phase 3)
+In `vyuha-search::eval`:
+1. Implement tapered `Score(mg, eg)` evaluation (`material`, `pst`, `passed_pawns`, `pawn_structure`, `bishop_pair`, `rook_files`, `mobility`, `king_safety`, `tempo`) keeping every term in a named `EvalBreakdown` struct (retained permanently for Phase 8's reasoning trace!).
+2. Wire `eval_hce` into `search.rs` (replacing material-only baseline) and update `bench 8`.
+3. Exit checks: color+rank mirror symmetry passes on 100+ positions; average eval speed `< 1 µs/call`.

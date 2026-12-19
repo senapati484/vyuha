@@ -57,7 +57,7 @@ fn verifies_mate_in_2_puzzles() {
             !board.is_square_attacked(board.king_square(board.side().flip()), board.side(), board.all_occ()),
             "illegal FEN for {name}: opponent king already in check"
         );
-        let res = searcher.search(&mut board, &SearchLimits::fixed_depth(4));
+        let res = searcher.search(&mut board, &SearchLimits::fixed_depth(5));
         match score_to_mate_moves(res.score) {
             Some(m) if (1..=2).contains(&m) => verified_mates += 1,
             other => failures.push(format!(

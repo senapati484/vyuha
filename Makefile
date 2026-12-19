@@ -16,7 +16,7 @@ perft:
 	cd $(ENGINE_DIR) && cargo test -p vyuha-core --release perft -- --nocapture
 
 bench:
-	cd $(ENGINE_DIR) && cargo run --release --bin vyuha -- bench 6
+	cd $(ENGINE_DIR) && cargo run --release --bin vyuha -- bench 8
 
 wasm:
 	@echo "WASM build will be wired in Phase 5 (wasm-pack --target web --release)."
