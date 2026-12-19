@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 2 — Search Core (`vyuha-search`)
-- **Next Phase:** Phase 3 — Tapered Hand-Written Evaluation (`vyuha-search::eval::hce`)
+- **Completed Phase:** Phase 3 — Tapered Hand-Written Evaluation (`vyuha-search::eval::hce`)
+- **Next Phase:** Phase 4 — Native UCI & Strength Testing (`vyuha-uci` + `tools/`)
 
 ## Repository Layout
 ```text
@@ -13,7 +13,7 @@ Vyuha/
 │   ├── Cargo.toml                  # Rust workspace (edition 2021, MIT, release fat LTO)
 │   └── crates/
 │       ├── vyuha-core/             # Bitboards, fancy magic movegen, Zobrist, perft (Phase 1 DONE)
-│       ├── vyuha-search/           # PVS, TT, SEE, LMR, pruning, bench, tactics tests (Phase 2 DONE)
+│       ├── vyuha-search/           # PVS, TT, SEE, LMR, pruning, tapered HCE + EvalBreakdown (Phases 2–3 DONE)
 │       ├── vyuha-uci/              # Native CLI binary `vyuha` (scaffold)
 │       └── vyuha-wasm/             # cdylib + rlib for single-threaded chunked WASM (scaffold)
 ├── web/                            # Next.js 16.5.3 App Router, React 19.3.1, TypeScript, Tailwind 4.3.3
@@ -69,8 +69,15 @@ Vyuha/
 - 2.6 Aspiration, check ext, NMP, RFP, razoring (d1), IIR (!is_pv), futility, LMP, LMR: **`bench 6` = `145,199` nodes (`21 ms`)**, **`bench 8` = `789,355` nodes (`90 ms`, `8.77M NPS`)**
 - Tests: 20/20 mate-in-2 puzzles pass, checkmate-over-50-move passes, deterministic `bench` passes, 3 SEE tests pass, TT mate-normalization test passes (0 warnings).
 
-## Next Step (Phase 3)
-In `vyuha-search::eval`:
-1. Implement tapered `Score(mg, eg)` evaluation (`material`, `pst`, `passed_pawns`, `pawn_structure`, `bishop_pair`, `rook_files`, `mobility`, `king_safety`, `tempo`) keeping every term in a named `EvalBreakdown` struct (retained permanently for Phase 8's reasoning trace!).
-2. Wire `eval_hce` into `search.rs` (replacing material-only baseline) and update `bench 8`.
-3. Exit checks: color+rank mirror symmetry passes on 100+ positions; average eval speed `< 1 µs/call`.
+## Phase 3 Verified Benchmarks & Tests
+- Tapered HCE (`eval/hce.rs`) with `const TRACK: bool` generic sharing exact math with `EvalBreakdown` (material, PST, passed pawns + king proximity, pawn structure, bishop pair, rook files/7th, safe mobility, king safety shield/open files/attack zone, tempo).
+- Symmetry test: **120+ diverse positions** exact color+rank mirror match across `evaluate()` and EVERY `EvalBreakdown` field.
+- Speed test: `600,000` eval calls in `48.95 ms` (**`81.6 ns/call`**, target `< 1,000 ns/call`).
+- `vyuha bench 8` (with full HCE): **`1,294,928` nodes**, **`265 ms`**, **`4.89M NPS`**.
+- All unit & tactics tests pass (0 warnings).
+
+## Next Step (Phase 4)
+1. Install `stockfish` (`brew install stockfish`) and `fastchess-mac-arm64` release binary.
+2. In `vyuha-uci`: full threaded UCI protocol (`uci`, `isready`, `ucinewgame`, `position`, `go`, `stop`, `quit`, `bench`), options (`Hash`, `Threads`, `Move Overhead`, `MultiPV`, `UCI_LimitStrength`, `UCI_Elo`), standard `info` lines with `pv`, `hashfull`, `nps`, `score cp/mate`.
+3. Add `tools/sprt.sh` (`fastchess`, `-concurrency 4`, `tc=10+0.1`, `-repeat`, `-sprt elo0=0 elo1=5`) and `tools/gauntlet.sh` (vs Stockfish `UCI_Elo` 1320+), and document both in `docs/TESTING.md`.
+4. Exit check: plays full legal games against Stockfish via `fastchess` with zero illegal moves; SPRT script prints a verdict.

@@ -5,8 +5,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use vyuha_core::{Board, Color, Move, MoveList, Piece};
 
+use crate::eval::evaluate;
 use crate::ordering::{pick_next_move, score_captures, score_moves, MoveHeuristics};
-use crate::score::{eval_material, is_mate_score, mated_in, piece_value, DRAW_SCORE, INFINITY, MATE_THRESHOLD};
+use crate::score::{is_mate_score, mated_in, piece_value, DRAW_SCORE, INFINITY, MATE_THRESHOLD};
 use crate::see::see_ge;
 use crate::time::{TimeManager, MAX_PLY};
 use crate::tt::{Bound, TranspositionTable};
@@ -275,7 +276,7 @@ impl Searcher {
             self.seldepth = ply as u8;
         }
         if ply >= MAX_PLY - 1 {
-            return eval_material(board);
+            return evaluate(board);
         }
 
         // Check extension (capped safely below MAX_PLY).
@@ -324,7 +325,7 @@ impl Searcher {
             return self.qsearch(board, ply, 0, alpha, beta);
         }
 
-        let static_eval = eval_material(board);
+        let static_eval = evaluate(board);
 
         // Forward pruning (only outside PV, not in check, not near mate scores).
         if !is_pv && !in_check && alpha.abs() < MATE_THRESHOLD && beta.abs() < MATE_THRESHOLD {
@@ -479,7 +480,7 @@ impl Searcher {
             self.seldepth = ply as u8;
         }
         if ply >= MAX_PLY - 1 || qply >= 12 {
-            return eval_material(board);
+            return evaluate(board);
         }
         if board.is_fifty_move_draw() || board.is_repetition(1) || board.is_insufficient_material() {
             return DRAW_SCORE;
@@ -528,7 +529,7 @@ impl Searcher {
             return best_score;
         }
 
-        let stand_pat = eval_material(board);
+        let stand_pat = evaluate(board);
         if stand_pat >= beta {
             return beta;
         }
