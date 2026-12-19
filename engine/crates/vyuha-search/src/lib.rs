@@ -1,19 +1,16 @@
 //! Vyuha search: evaluation, search, strength limiting, mistake model, and reasoning trace.
 
-/// Crate identity used during Phase 0 scaffolding.
+pub mod bench;
+pub mod score;
+pub mod search;
+
+pub use bench::{run_bench, BenchResult, BENCH_FENS};
+pub use score::{eval_material, is_mate_score, mate_in, mated_in, piece_value, score_to_mate_moves, MATE_SCORE};
+pub use search::{SearchLimits, SearchResult, Searcher};
+
+/// Crate identity retained from workspace scaffold.
 pub const CRATE_NAME: &str = "vyuha-search";
 
 pub fn core_name() -> &'static str {
     vyuha_core::CRATE_NAME
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn links_with_core() {
-        assert_eq!(CRATE_NAME, "vyuha-search");
-        assert_eq!(core_name(), "vyuha-core");
-    }
 }

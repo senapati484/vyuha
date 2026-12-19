@@ -16,7 +16,7 @@ perft:
 	cd $(ENGINE_DIR) && cargo test -p vyuha-core --release perft -- --nocapture
 
 bench:
-	@echo "Bench runner will be wired in Phase 2 (vyuha-uci / vyuha-search)."
+	cd $(ENGINE_DIR) && cargo run --release --bin vyuha -- bench 6
 
 wasm:
 	@echo "WASM build will be wired in Phase 5 (wasm-pack --target web --release)."
