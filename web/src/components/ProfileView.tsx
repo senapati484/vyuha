@@ -931,13 +931,13 @@ export function ProfileView({
                 <span>Bot Mastery</span>
                 <span className="flex items-center gap-1 font-mono text-[11px] text-amber-500 tabular-nums">
                   <Star className="h-3.5 w-3.5 fill-amber-400" />
-                  {totalStars} / 48
+                  {totalStars} / {LADDER_BOTS.length * 3}
                 </span>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                 <div
                   className="h-full origin-left rounded-full bg-amber-400 transition-transform"
-                  style={{ transform: `scaleX(${Math.max(0.02, totalStars / 48)})` }}
+                  style={{ transform: `scaleX(${Math.max(0.02, totalStars / (LADDER_BOTS.length * 3))})` }}
                 />
               </div>
             </div>

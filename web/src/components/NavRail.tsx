@@ -14,6 +14,7 @@ import {
   User as UserIcon,
   Users,
 } from "lucide-react";
+import { LADDER_BOTS } from "@/engine/protocol";
 import { FriendsPopover } from "./FriendsPopover";
 import { DmPeer, MessagesPopover } from "./MessagesPopover";
 import { NotificationsPopover } from "./NotificationsPopover";
@@ -152,7 +153,7 @@ export function NavRail({
       badge: onlineCount > 0 ? String(onlineCount) : null,
       active: false,
     },
-    { label: "Bots", Icon: Bot, onClick: onBots, badge: "16", active: false },
+    { label: "Bots", Icon: Bot, onClick: onBots, badge: String(LADDER_BOTS.length), active: false },
     { label: "Coach", Icon: GraduationCap, onClick: onCoach, badge: null, active: false },
     { label: "History", Icon: History, onClick: onHistory, badge: null, active: false },
     {
