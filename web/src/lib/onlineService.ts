@@ -110,7 +110,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       photoURL: updatedPatch.photoURL,
       lastSeen: Date.now(),
     };
-    void set(ref(fb.db, `userDirectory/${user.uid}`), {
+    const dirPayload = {
       displayName: resolvedProfile.displayName,
       handle: resolvedProfile.handle,
       photoURL: resolvedProfile.photoURL ?? null,
@@ -119,7 +119,21 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       blitz: resolvedProfile.ratings?.blitz ?? 1200,
       bullet: resolvedProfile.ratings?.bullet ?? 1200,
       updatedAt: serverTimestamp(),
-    }).catch(() => {});
+    };
+    try {
+      await set(ref(fb.db, `userDirectory/${user.uid}`), dirPayload);
+    } catch (err) {
+      console.warn("[Vyuha RTDB] Could not sync userDirectory (publish database.rules.json):", err);
+    }
+    if (resolvedProfile.handle) {
+      try {
+        const handleRef = ref(fb.db, `usernames/${resolvedProfile.handle}`);
+        const hSnap = await get(handleRef);
+        if (!hSnap.exists()) await set(handleRef, user.uid);
+      } catch {
+        // Non-fatal if handle already owned.
+      }
+    }
     return resolvedProfile;
   }
 
@@ -144,16 +158,20 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   } catch {
     // Non-fatal if handle already taken.
   }
-  void set(ref(fb.db, `userDirectory/${user.uid}`), {
-    displayName: safeName,
-    handle,
-    photoURL: user.photoURL ?? null,
-    country: "",
-    rapid: 1200,
-    blitz: 1200,
-    bullet: 1200,
-    updatedAt: serverTimestamp(),
-  }).catch(() => {});
+  try {
+    await set(ref(fb.db, `userDirectory/${user.uid}`), {
+      displayName: safeName,
+      handle,
+      photoURL: user.photoURL ?? null,
+      country: "",
+      rapid: 1200,
+      blitz: 1200,
+      bullet: 1200,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn("[Vyuha RTDB] Could not sync userDirectory (publish database.rules.json):", err);
+  }
 
   return {
     uid: user.uid,

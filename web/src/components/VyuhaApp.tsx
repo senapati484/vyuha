@@ -63,6 +63,8 @@ import {
   deleteDetailedGame,
 } from "@/lib/historyService";
 import {
+  acceptFriendRequest,
+  cancelFriendRequest,
   challengeFriend,
   fetchPublicProfile,
   saveCoachPrefs,
@@ -1757,9 +1759,12 @@ export function VyuhaApp() {
     async (targetUid: string) => {
       if (!profileRef.current) return;
       const target = await fetchPublicProfile(targetUid);
-      if (!target) return;
+      if (!target) {
+        flashToast("Player not found");
+        return;
+      }
       try {
-        await sendFriendRequest(profileRef.current, {
+        const outcome = await sendFriendRequest(profileRef.current, {
           uid: target.uid,
           displayName: target.displayName,
           handle: target.handle,
@@ -1768,7 +1773,9 @@ export function VyuhaApp() {
           blitz: target.ratings.blitz,
           bullet: target.ratings.bullet,
         });
-        flashToast(`Friend request sent to @${target.handle}`);
+        if (outcome === "accepted") flashToast(`You and ${target.displayName} are now friends!`);
+        else if (outcome === "already_friends") flashToast(`Already friends with @${target.handle}`);
+        else flashToast(`Friend request sent to @${target.handle}`);
       } catch (err) {
         flashToast(err instanceof Error ? err.message : "Could not send friend request");
       }
@@ -2362,6 +2369,8 @@ export function VyuhaApp() {
               isOwnProfile={!viewedProfile || viewedProfile.uid === profile?.uid}
               localGames={localProfileGames}
               friends={friends}
+              friendRequests={friendRequests}
+              sentRequests={sentRequests}
               presenceMap={presenceMap}
               prefs={prefs}
               localBotProgress={localBotProgress}
@@ -2375,6 +2384,18 @@ export function VyuhaApp() {
               onReviewGame={(g, ownerUid) => void handleReviewFromProfile(g, ownerUid)}
               onOpenFriendProfile={(uid) => void handleOpenProfile(uid)}
               onAddFriend={(uid) => void handleAddFriendByUid(uid)}
+              onAcceptFriendRequest={(req) => {
+                if (!profileRef.current) return;
+                void acceptFriendRequest(profileRef.current, req)
+                  .then(() => flashToast(`Added ${req.fromName}!`))
+                  .catch((e) => flashToast(e instanceof Error ? e.message : "Failed to accept"));
+              }}
+              onCancelFriendRequest={(toUid) => {
+                if (!profileRef.current) return;
+                void cancelFriendRequest(profileRef.current.uid, toUid)
+                  .then(() => flashToast("Friend request canceled"))
+                  .catch((e) => flashToast(e instanceof Error ? e.message : "Failed to cancel"));
+              }}
               onChallengeFriend={(uid) => void handleChallengeFriend(uid)}
               onMessageFriend={handleMessageFriend}
               onPlayBot={(botId) => {

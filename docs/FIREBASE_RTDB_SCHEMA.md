@@ -51,7 +51,31 @@ Unlike Firestore, Firebase Realtime Database downloads entire subtrees when read
 
 ---
 
-## 3. Bandwidth & Fair-Play Notes (Spark Free Plan)
+## 3. Clear Friend Lookup & Atomic Lifecycle
+
+Anyone signed in can find **any other user** by:
+1. **Exact Firebase User ID (`UID`)** → `O(1)` lookup on `userDirectory/<uid>` (falls back to `users/<uid>` for older accounts).
+2. **Exact `@handle`** (with or without leading `@`) → `O(1)` lookup on `usernames/<handle>` → `userDirectory/<uid>`.
+3. **Partial Display Name, Handle, or UID substring** → indexed scan on `userDirectory` (with `users` fallback).
+
+Every friend transition executes as a **single atomic RTDB multi-path `update(ref(db), ...)`** against pre-write security rules — preventing one-way friendships or race-condition `PERMISSION_DENIED` errors:
+
+```mermaid
+flowchart LR
+  S["Search (Name / @handle / UID)"] --> R{"Check state"}
+  R -->|"Already friends"| F["Show Friends badge"]
+  R -->|"They already requested you"| ACC["Auto-Accept atomically"]
+  R -->|"None"| SEND["sendFriendRequest\n(atomic multi-path update)"]
+  SEND --> FR["friendRequests/<to>/<from>\n+ friendRequestsSent/<from>/<to>\n+ notifications/<to>"]
+  FR -->|"Accept"| ACC
+  ACC --> EDGE["friends/<a>/<b> = true\nfriends/<b>/<a> = true\ndelete both request nodes\n+ friend_accepted notif"]
+  FR -->|"Decline / Cancel"| DEL["Delete both request nodes\natomically"]
+  EDGE -->|"Remove"| REM["Delete both friends nodes\natomically"]
+```
+
+---
+
+## 4. Bandwidth & Fair-Play Notes (Spark Free Plan)
 
 - **Split history/archives:** Profile lists only read shallow `userGames/<uid>` summary rows. Full PGN/UCI move lists and cached WASM Game Review JSON live in `gameArchives/<uid>/<gameId>` and load strictly when a player opens `Review`. Once reviewed, subsequent visits render instantaneously in `0ms`.
 - **Synchronized clocks:** Clients subscribe to `.info/serverTimeOffset` so remaining time (`whiteMs` / `blackMs`) always subtracts elapsed server time (`Date.now() + offset - lastMoveAt`), eliminating skew between devices.

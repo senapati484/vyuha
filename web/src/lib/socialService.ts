@@ -51,34 +51,149 @@ export async function syncUserDirectory(profile: UserProfile): Promise<void> {
   }
 }
 
+function toDirectoryEntry(uid: string, profile: Omit<UserProfile, "uid">): DirectoryUser {
+  return {
+    uid,
+    displayName: profile.displayName || "Player",
+    handle: profile.handle || uid.slice(0, 8).toLowerCase(),
+    photoURL: profile.photoURL ?? null,
+    country: profile.country ?? "",
+    rapid: profile.ratings?.rapid ?? 1200,
+    blitz: profile.ratings?.blitz ?? 1200,
+    bullet: profile.ratings?.bullet ?? 1200,
+  };
+}
+
+function formatDbError(err: unknown, fallback: string): string {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (msg.toLowerCase().includes("permission_denied") || msg.toLowerCase().includes("permission denied")) {
+    return "Database permission denied — publish database.rules.json in Firebase Console.";
+  }
+  return msg || fallback;
+}
+
+/**
+ * Searches users by display name, @handle (with or without "@"), or exact/partial Firebase User ID (UID).
+ * Performs O(1) direct lookups on `usernames/<handle>`, `userDirectory/<uid>`, and `users/<uid>`
+ * before scanning `userDirectory` so any user in the database is discoverable regardless of total user count.
+ */
 export async function searchDirectoryUsers(
   rawQuery: string,
   excludeUid?: string
 ): Promise<DirectoryUser[]> {
   const fb = getFirebaseClient();
   if (!fb) return [];
-  const q = rawQuery.trim().toLowerCase();
-  try {
-    const snap = await get(query(ref(fb.db, "userDirectory"), limitToLast(60)));
-    if (!snap.exists()) return [];
-    const results: DirectoryUser[] = [];
-    snap.forEach((child) => {
-      const uid = child.key!;
-      if (excludeUid && uid === excludeUid) return;
-      const val = child.val() as Omit<DirectoryUser, "uid">;
-      if (
-        !q ||
-        val.handle.toLowerCase().includes(q) ||
-        val.displayName.toLowerCase().includes(q)
-      ) {
-        results.push({ uid, ...val });
+  const rawTrimmed = rawQuery.trim();
+  const qLower = rawTrimmed.toLowerCase();
+  const qCleanHandle = qLower.replace(/^@+/, "");
+
+  const byUid = new Map<string, DirectoryUser>();
+  const add = (user: DirectoryUser | null) => {
+    if (!user) return;
+    if (excludeUid && user.uid === excludeUid) return;
+    byUid.set(user.uid, user);
+  };
+
+  // 1. Direct O(1) lookup by exact Firebase User ID (case-sensitive key!)
+  if (rawTrimmed.length >= 6 && /^[A-Za-z0-9_-]{6,128}$/.test(rawTrimmed)) {
+    try {
+      const dirSnap = await get(ref(fb.db, `userDirectory/${rawTrimmed}`));
+      if (dirSnap.exists()) {
+        add({ uid: rawTrimmed, ...(dirSnap.val() as Omit<DirectoryUser, "uid">) });
+      } else {
+        const userSnap = await get(ref(fb.db, `users/${rawTrimmed}`));
+        if (userSnap.exists()) {
+          add(toDirectoryEntry(rawTrimmed, userSnap.val() as Omit<UserProfile, "uid">));
+        }
       }
-    });
-    results.sort((a, b) => b.rapid - a.rapid);
-    return results.slice(0, q ? 20 : 50);
-  } catch {
-    return [];
+    } catch {
+      // Continue to handle + directory scan.
+    }
   }
+
+  // 2. Direct O(1) lookup by exact @handle in `usernames/<handle>`
+  if (qCleanHandle.length >= 3 && /^[a-z0-9_]{3,24}$/.test(qCleanHandle)) {
+    try {
+      const mapSnap = await get(ref(fb.db, `usernames/${qCleanHandle}`));
+      if (mapSnap.exists() && typeof mapSnap.val() === "string") {
+        const mappedUid = mapSnap.val() as string;
+        if (!byUid.has(mappedUid)) {
+          const dirSnap = await get(ref(fb.db, `userDirectory/${mappedUid}`));
+          if (dirSnap.exists()) {
+            add({ uid: mappedUid, ...(dirSnap.val() as Omit<DirectoryUser, "uid">) });
+          } else {
+            const userSnap = await get(ref(fb.db, `users/${mappedUid}`));
+            if (userSnap.exists()) {
+              add(toDirectoryEntry(mappedUid, userSnap.val() as Omit<UserProfile, "uid">));
+            }
+          }
+        }
+      }
+    } catch {
+      // Continue to directory scan.
+    }
+  }
+
+  // 3. Partial match scan across `userDirectory` (matches name, handle, OR UID substring)
+  try {
+    const snap = await get(query(ref(fb.db, "userDirectory"), limitToLast(100)));
+    if (snap.exists()) {
+      snap.forEach((child) => {
+        const uid = child.key!;
+        const val = child.val() as Omit<DirectoryUser, "uid">;
+        if (!val || !val.displayName) return;
+        const handleLower = (val.handle ?? "").toLowerCase();
+        const nameLower = val.displayName.toLowerCase();
+        const uidLower = uid.toLowerCase();
+        if (
+          !qCleanHandle ||
+          handleLower.includes(qCleanHandle) ||
+          nameLower.includes(qLower) ||
+          nameLower.includes(qCleanHandle) ||
+          uidLower.includes(qLower)
+        ) {
+          add({ uid, ...val });
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("[Vyuha RTDB] Directory read failed:", err);
+  }
+
+  // 4. Fallback scan of `users` when `userDirectory` is missing older accounts
+  if (byUid.size === 0 && qCleanHandle.length >= 2) {
+    try {
+      const usersSnap = await get(query(ref(fb.db, "users"), limitToLast(100)));
+      if (usersSnap.exists()) {
+        usersSnap.forEach((child) => {
+          const uid = child.key!;
+          const val = child.val() as Omit<UserProfile, "uid">;
+          if (!val || !val.displayName) return;
+          const handleLower = (val.handle ?? "").toLowerCase();
+          const nameLower = val.displayName.toLowerCase();
+          if (
+            handleLower.includes(qCleanHandle) ||
+            nameLower.includes(qLower) ||
+            nameLower.includes(qCleanHandle) ||
+            uid.toLowerCase().includes(qLower)
+          ) {
+            add(toDirectoryEntry(uid, val));
+          }
+        });
+      }
+    } catch {
+      // Ignore fallback permission errors.
+    }
+  }
+
+  const results = Array.from(byUid.values());
+  results.sort((a, b) => {
+    const aExact = a.uid === rawTrimmed || a.handle.toLowerCase() === qCleanHandle ? 1 : 0;
+    const bExact = b.uid === rawTrimmed || b.handle.toLowerCase() === qCleanHandle ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    return b.rapid - a.rapid;
+  });
+  return results.slice(0, qCleanHandle ? 25 : 60);
 }
 
 export async function fetchPublicProfile(uid: string): Promise<UserProfile | null> {
@@ -204,95 +319,141 @@ export function subscribeSentRequests(
 export async function sendFriendRequest(
   me: UserProfile,
   target: DirectoryUser
-): Promise<void> {
+): Promise<"sent" | "accepted" | "already_friends"> {
   const fb = getFirebaseClient();
   if (!fb) throw new Error("Firebase not configured.");
   if (me.uid === target.uid) throw new Error("You cannot add yourself.");
 
-  await Promise.all([
-    set(ref(fb.db, `friendRequests/${target.uid}/${me.uid}`), {
+  // Check current relationship state so requests never duplicate or invert.
+  const [alreadyFriendSnap, reverseReqSnap] = await Promise.all([
+    get(ref(fb.db, `friends/${me.uid}/${target.uid}`)),
+    get(ref(fb.db, `friendRequests/${me.uid}/${target.uid}`)),
+  ]);
+  if (alreadyFriendSnap.exists()) return "already_friends";
+
+  // If the other player already sent us a request, accept it atomically!
+  if (reverseReqSnap.exists()) {
+    await acceptFriendRequest(me, reverseReqSnap.val() as FriendRequestEntry);
+    return "accepted";
+  }
+
+  const notifKey = push(ref(fb.db, `notifications/${target.uid}`)).key!;
+  const patch: Record<string, unknown> = {
+    [`friendRequests/${target.uid}/${me.uid}`]: {
       fromUid: me.uid,
       fromName: me.displayName,
       fromHandle: me.handle,
       fromPhoto: me.photoURL ?? null,
       status: "pending",
       createdAt: serverTimestamp(),
-    }),
-    set(ref(fb.db, `friendRequestsSent/${me.uid}/${target.uid}`), {
+    },
+    [`friendRequestsSent/${me.uid}/${target.uid}`]: {
       toUid: target.uid,
       toName: target.displayName,
       toHandle: target.handle,
       toPhoto: target.photoURL ?? null,
       createdAt: serverTimestamp(),
-    }),
-    pushNotification(target.uid, {
+    },
+    [`notifications/${target.uid}/${notifKey}`]: {
       type: "friend_request",
       fromUid: me.uid,
       fromName: me.displayName,
       fromPhoto: me.photoURL ?? null,
       text: `${me.displayName} (@${me.handle}) sent you a friend request.`,
-    }),
-  ]);
+      read: false,
+      createdAt: serverTimestamp(),
+    },
+  };
+  try {
+    await update(ref(fb.db), patch);
+    return "sent";
+  } catch (err) {
+    throw new Error(formatDbError(err, "Could not send friend request."));
+  }
 }
 
 export async function cancelFriendRequest(myUid: string, toUid: string): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb) return;
-  await Promise.all([
-    remove(ref(fb.db, `friendRequests/${toUid}/${myUid}`)),
-    remove(ref(fb.db, `friendRequestsSent/${myUid}/${toUid}`)),
-  ]);
+  try {
+    await update(ref(fb.db), {
+      [`friendRequests/${toUid}/${myUid}`]: null,
+      [`friendRequestsSent/${myUid}/${toUid}`]: null,
+    });
+  } catch (err) {
+    throw new Error(formatDbError(err, "Could not cancel request."));
+  }
 }
 
+/**
+ * Single atomic multi-path RTDB update — eliminates the race condition where deleting
+ * `friendRequests/<me>/<from>` before writing `friends/<from>/<me>` failed security rules.
+ */
 export async function acceptFriendRequest(
   me: UserProfile,
   req: FriendRequestEntry
 ): Promise<void> {
   const fb = getFirebaseClient();
-  if (!fb) return;
-  await Promise.all([
-    set(ref(fb.db, `friends/${me.uid}/${req.fromUid}`), {
+  if (!fb) throw new Error("Firebase not configured.");
+  const notifKey = push(ref(fb.db, `notifications/${req.fromUid}`)).key!;
+  const patch: Record<string, unknown> = {
+    [`friends/${me.uid}/${req.fromUid}`]: {
       uid: req.fromUid,
       handle: req.fromHandle,
       displayName: req.fromName,
       photoURL: req.fromPhoto ?? null,
       since: serverTimestamp(),
-    }),
-    set(ref(fb.db, `friends/${req.fromUid}/${me.uid}`), {
+    },
+    [`friends/${req.fromUid}/${me.uid}`]: {
       uid: me.uid,
       handle: me.handle,
       displayName: me.displayName,
       photoURL: me.photoURL ?? null,
       since: serverTimestamp(),
-    }),
-    remove(ref(fb.db, `friendRequests/${me.uid}/${req.fromUid}`)),
-    remove(ref(fb.db, `friendRequestsSent/${req.fromUid}/${me.uid}`)),
-    pushNotification(req.fromUid, {
+    },
+    [`friendRequests/${me.uid}/${req.fromUid}`]: null,
+    [`friendRequestsSent/${req.fromUid}/${me.uid}`]: null,
+    [`notifications/${req.fromUid}/${notifKey}`]: {
       type: "friend_accepted",
       fromUid: me.uid,
       fromName: me.displayName,
       fromPhoto: me.photoURL ?? null,
       text: `You and ${me.displayName} are now friends!`,
-    }),
-  ]);
+      read: false,
+      createdAt: serverTimestamp(),
+    },
+  };
+  try {
+    await update(ref(fb.db), patch);
+  } catch (err) {
+    throw new Error(formatDbError(err, "Could not accept friend request."));
+  }
 }
 
 export async function declineFriendRequest(myUid: string, fromUid: string): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb) return;
-  await Promise.all([
-    remove(ref(fb.db, `friendRequests/${myUid}/${fromUid}`)),
-    remove(ref(fb.db, `friendRequestsSent/${fromUid}/${myUid}`)),
-  ]);
+  try {
+    await update(ref(fb.db), {
+      [`friendRequests/${myUid}/${fromUid}`]: null,
+      [`friendRequestsSent/${fromUid}/${myUid}`]: null,
+    });
+  } catch (err) {
+    throw new Error(formatDbError(err, "Could not decline request."));
+  }
 }
 
 export async function removeFriend(myUid: string, friendUid: string): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb) return;
-  await Promise.all([
-    remove(ref(fb.db, `friends/${myUid}/${friendUid}`)),
-    remove(ref(fb.db, `friends/${friendUid}/${myUid}`)),
-  ]);
+  try {
+    await update(ref(fb.db), {
+      [`friends/${myUid}/${friendUid}`]: null,
+      [`friends/${friendUid}/${myUid}`]: null,
+    });
+  } catch (err) {
+    throw new Error(formatDbError(err, "Could not remove friend."));
+  }
 }
 
 // ---------- Direct Friend Challenges ----------

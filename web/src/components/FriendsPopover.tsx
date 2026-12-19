@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Check,
+  Copy,
   MessageSquare,
   Search,
   Swords,
@@ -88,20 +89,44 @@ export function FriendsPopover({
   const [query, setQuery] = useState("");
   const [directory, setDirectory] = useState<DirectoryUser[]>([]);
   const [searching, setSearching] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<"handle" | "uid" | null>(null);
 
-  const trimmed = query.trim().toLowerCase();
+  const rawTrimmed = query.trim();
+  const trimmed = rawTrimmed.toLowerCase();
+  const handleNeedle = trimmed.replace(/^@+/, "");
+
+  const showToast = (text: string, tone: "ok" | "err" = "ok") => {
+    setFeedback({ text, tone });
+    window.setTimeout(() => setFeedback((cur) => (cur?.text === text ? null : cur)), tone === "err" ? 4500 : 2400);
+  };
+
+  const copyId = async (kind: "handle" | "uid") => {
+    if (!profile) return;
+    const value = kind === "handle" ? `@${profile.handle}` : profile.uid;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(kind);
+      showToast(`Copied ${kind === "handle" ? value : "your User ID"}`);
+      window.setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      showToast("Could not copy to clipboard", "err");
+    }
+  };
 
   useEffect(() => {
-    if (!profile || tab !== "friends" || trimmed.length < 1) {
+    if (!profile || tab !== "friends" || rawTrimmed.length < 1) {
       return;
     }
     let alive = true;
     const timer = window.setTimeout(() => {
       setSearching(true);
-      void searchDirectoryUsers(trimmed, profile.uid)
+      void searchDirectoryUsers(rawTrimmed, profile.uid)
         .then((res) => {
           if (alive) setDirectory(res);
+        })
+        .catch(() => {
+          if (alive) showToast("Could not search players right now.", "err");
         })
         .finally(() => {
           if (alive) setSearching(false);
@@ -111,7 +136,7 @@ export function FriendsPopover({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [profile, tab, trimmed]);
+  }, [profile, tab, rawTrimmed]);
 
   const friendUids = new Set(friends.map((f) => f.uid));
   const sentUids = new Set(sent.map((s) => s.toUid));
@@ -121,7 +146,8 @@ export function FriendsPopover({
     ? friends.filter(
         (f) =>
           f.displayName.toLowerCase().includes(trimmed) ||
-          f.handle.toLowerCase().includes(trimmed)
+          f.handle.toLowerCase().includes(handleNeedle) ||
+          f.uid.toLowerCase().includes(trimmed)
       )
     : friends;
 
@@ -132,11 +158,12 @@ export function FriendsPopover({
   const handleSend = async (target: DirectoryUser) => {
     if (!profile) return;
     try {
-      await sendFriendRequest(profile, target);
-      setFeedback(`Request sent to @${target.handle}`);
-      window.setTimeout(() => setFeedback(null), 2400);
+      const outcome = await sendFriendRequest(profile, target);
+      if (outcome === "accepted") showToast(`You and ${target.displayName} are now friends!`);
+      else if (outcome === "already_friends") showToast(`Already friends with @${target.handle}`);
+      else showToast(`Request sent to @${target.handle}`);
     } catch (e) {
-      setFeedback(e instanceof Error ? e.message : "Could not send request.");
+      showToast(e instanceof Error ? e.message : "Could not send request.", "err");
     }
   };
 
@@ -195,15 +222,40 @@ export function FriendsPopover({
         </div>
       ) : tab === "friends" ? (
         <div className="flex max-h-[380px] flex-col">
-          {/* Search Input */}
-          <div className="p-2.5 pb-2">
+          {/* Your Shareable ID Strip + Search Input */}
+          <div className="space-y-2 p-2.5 pb-2">
+            <div className="flex items-center justify-between gap-1.5 rounded-lg bg-emerald-500/8 px-2 py-1 text-[10px] ring-1 ring-inset ring-emerald-500/20">
+              <span className="truncate font-mono font-semibold text-emerald-800 dark:text-emerald-300">
+                @{profile.handle}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void copyId("handle")}
+                  title="Copy @handle"
+                  className="btn-tactile flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                >
+                  {copiedKey === "handle" ? <Check className="h-2.5 w-2.5" /> : <Copy className="h-2.5 w-2.5" />}
+                  ID
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyId("uid")}
+                  title={`Copy full UID: ${profile.uid}`}
+                  className="btn-tactile flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                >
+                  {copiedKey === "uid" ? <Check className="h-2.5 w-2.5" /> : <Copy className="h-2.5 w-2.5" />}
+                  UID
+                </button>
+              </div>
+            </div>
             <div className="flex items-center gap-2 rounded-xl bg-[var(--surface-subtle)] px-2.5 py-2">
               <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search friends or @handle..."
+                placeholder="Name, @handle, or User ID…"
                 className="w-full bg-transparent text-xs outline-none placeholder:text-slate-400"
               />
               {query && (
@@ -218,8 +270,14 @@ export function FriendsPopover({
               )}
             </div>
             {feedback && (
-              <p className="mt-1.5 px-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
-                {feedback}
+              <p
+                className={`px-1 text-[10.5px] font-medium ${
+                  feedback.tone === "err"
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {feedback.text}
               </p>
             )}
           </div>
@@ -276,7 +334,11 @@ export function FriendsPopover({
                     type="button"
                     title={`Remove ${f.displayName}`}
                     aria-label={`Remove ${f.displayName}`}
-                    onClick={() => void removeFriend(profile.uid, f.uid)}
+                    onClick={() => {
+                      void removeFriend(profile.uid, f.uid).catch((e) =>
+                        showToast(e instanceof Error ? e.message : "Could not remove friend.", "err")
+                      );
+                    }}
                     className="btn-tactile rounded-lg p-1.5 text-red-500/75 hover:bg-red-500/10"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -328,7 +390,7 @@ export function FriendsPopover({
                             {u.displayName}
                           </div>
                           <div className="truncate font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                            @{u.handle} · {u.rapid}
+                            @{u.handle} · {u.rapid} · {u.uid.slice(0, 6)}
                           </div>
                         </div>
                       </button>
@@ -413,7 +475,11 @@ export function FriendsPopover({
                       <button
                         type="button"
                         aria-label={`Accept ${req.fromName}`}
-                        onClick={() => void acceptFriendRequest(profile, req)}
+                        onClick={() =>
+                          void acceptFriendRequest(profile, req)
+                            .then(() => showToast(`Added ${req.fromName}!`))
+                            .catch((e) => showToast(e instanceof Error ? e.message : "Failed to accept.", "err"))
+                        }
                         className="btn-tactile rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-500"
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -421,7 +487,11 @@ export function FriendsPopover({
                       <button
                         type="button"
                         aria-label={`Decline ${req.fromName}`}
-                        onClick={() => void declineFriendRequest(profile.uid, req.fromUid)}
+                        onClick={() =>
+                          void declineFriendRequest(profile.uid, req.fromUid).catch((e) =>
+                            showToast(e instanceof Error ? e.message : "Failed to decline.", "err")
+                          )
+                        }
                         className="btn-tactile rounded-lg bg-[var(--surface-subtle)] p-1.5 text-red-500/85 hover:bg-red-500/15 hover:text-red-600 dark:text-red-400/85 dark:hover:text-red-300"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -456,7 +526,11 @@ export function FriendsPopover({
                     </div>
                     <button
                       type="button"
-                      onClick={() => void cancelFriendRequest(profile.uid, s.toUid)}
+                      onClick={() =>
+                        void cancelFriendRequest(profile.uid, s.toUid).catch((e) =>
+                          showToast(e instanceof Error ? e.message : "Failed to cancel.", "err")
+                        )
+                      }
                       className="btn-tactile rounded-lg px-2 py-1 text-[10px] font-semibold text-red-500/85 hover:bg-red-500/10"
                     >
                       Cancel

@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Award,
+  Check,
+  Copy,
   Flame,
   Heart,
   MessageSquare,
@@ -31,8 +33,10 @@ import {
   CloudSavedGame,
   DirectoryUser,
   FriendEntry,
+  FriendRequestEntry,
   RatingCategory,
   RatingHistoryPoint,
+  SentFriendRequestEntry,
   UserProfile,
 } from "@/lib/onlineTypes";
 import { BOARD_THEMES, UiPreferences } from "@/lib/preferences";
@@ -48,6 +52,8 @@ interface ProfileViewProps {
   isOwnProfile: boolean;
   localGames: CloudSavedGame[];
   friends: FriendEntry[];
+  friendRequests?: FriendRequestEntry[];
+  sentRequests?: SentFriendRequestEntry[];
   presenceMap: Record<string, boolean>;
   prefs: UiPreferences;
   localBotProgress: Record<string, BotProgressEntry>;
@@ -58,6 +64,8 @@ interface ProfileViewProps {
   onReviewGame: (game: CloudSavedGame, ownerUid?: string) => void;
   onOpenFriendProfile: (uid: string) => void;
   onAddFriend?: (targetUid: string) => void;
+  onAcceptFriendRequest?: (req: FriendRequestEntry) => void;
+  onCancelFriendRequest?: (toUid: string) => void;
   onChallengeFriend?: (friendUid: string) => void;
   onMessageFriend?: (friend: FriendEntry) => void;
   onPlayBot?: (botId: string) => void;
@@ -207,6 +215,8 @@ export function ProfileView({
   isOwnProfile,
   localGames,
   friends,
+  friendRequests = [],
+  sentRequests = [],
   presenceMap,
   prefs,
   localBotProgress,
@@ -217,6 +227,8 @@ export function ProfileView({
   onReviewGame,
   onOpenFriendProfile,
   onAddFriend,
+  onAcceptFriendRequest,
+  onCancelFriendRequest,
   onChallengeFriend,
   onMessageFriend,
   onPlayBot,
@@ -231,11 +243,32 @@ export function ProfileView({
   const [cloudGames, setCloudGames] = useState<CloudSavedGame[]>([]);
   const [directoryPlayers, setDirectoryPlayers] = useState<DirectoryUser[]>([]);
   const [editOpen, setEditOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState<"handle" | "uid" | null>(null);
 
   const profile = viewedProfile ?? myProfile;
   const uid = profile?.uid;
-  const isFriend = Boolean(uid && friends.some((f) => f.uid === uid));
+  const friendUids = useMemo(() => new Set(friends.map((f) => f.uid)), [friends]);
+  const sentUids = useMemo(() => new Set(sentRequests.map((s) => s.toUid)), [sentRequests]);
+  const incomingByUid = useMemo(() => {
+    const m = new Map<string, FriendRequestEntry>();
+    for (const r of friendRequests) m.set(r.fromUid, r);
+    return m;
+  }, [friendRequests]);
+  const isFriend = Boolean(uid && friendUids.has(uid));
+  const isSent = Boolean(uid && sentUids.has(uid));
+  const incomingReq = uid ? incomingByUid.get(uid) ?? null : null;
   const theme = BOARD_THEMES[prefs.boardTheme];
+
+  const copyProfileId = async (kind: "handle" | "uid") => {
+    if (!profile) return;
+    try {
+      await navigator.clipboard.writeText(kind === "handle" ? `@${profile.handle}` : profile.uid);
+      setCopiedId(kind);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      // Ignore clipboard denials.
+    }
+  };
 
   useEffect(() => {
     if (!uid) return;
@@ -648,13 +681,35 @@ export function ProfileView({
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {profile?.bio || (isOwnProfile ? "Add a status bio in Edit Profile" : "Playing on Vyuha")}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                 <span>Joined {joinedLabel}</span>
                 <span>{isOwnProfile ? `${friends.length} Friends` : `${allGames.length} Games`}</span>
                 <span>{allGames.length} Played</span>
                 <span className={onlineNow ? "font-semibold text-emerald-600 dark:text-emerald-400" : ""}>
                   {onlineNow ? "● Online now" : "Offline"}
                 </span>
+                {profile && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void copyProfileId("handle")}
+                      title="Copy @handle for friend search"
+                      className="btn-tactile inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-200"
+                    >
+                      {copiedId === "handle" ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                      @{profile.handle}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyProfileId("uid")}
+                      title={`Copy User ID: ${profile.uid}`}
+                      className="btn-tactile inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-200"
+                    >
+                      {copiedId === "uid" ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                      UID: {profile.uid.slice(0, 8)}…
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -680,15 +735,39 @@ export function ProfileView({
               </button>
             ) : (
               <>
-                {!isFriend && onAddFriend && (
+                {isFriend ? (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/12 px-3 py-2 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-500/30 dark:text-emerald-300">
+                    <Check className="h-3.5 w-3.5" />
+                    Friends
+                  </span>
+                ) : incomingReq && onAcceptFriendRequest ? (
                   <button
                     type="button"
-                    onClick={() => onAddFriend(profile.uid)}
+                    onClick={() => onAcceptFriendRequest(incomingReq)}
                     className="btn-tactile flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"
                   >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    Add Friend
+                    <Check className="h-3.5 w-3.5" />
+                    Accept Request
                   </button>
+                ) : isSent && onCancelFriendRequest ? (
+                  <button
+                    type="button"
+                    onClick={() => onCancelFriendRequest(profile.uid)}
+                    className="btn-tactile rounded-xl bg-[var(--surface-subtle)] px-3.5 py-2 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-[var(--border-hairline)] hover:text-rose-600 dark:text-slate-300"
+                  >
+                    Request Sent (Cancel)
+                  </button>
+                ) : (
+                  onAddFriend && (
+                    <button
+                      type="button"
+                      onClick={() => onAddFriend(profile.uid)}
+                      className="btn-tactile flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Add Friend
+                    </button>
+                  )
                 )}
                 {onChallengeFriend && (
                   <button
@@ -1101,6 +1180,33 @@ export function ProfileView({
                           </button>
                           {!isSelf && (
                             <div className="flex shrink-0 items-center gap-1">
+                              {!friendUids.has(p.uid) && !sentUids.has(p.uid) && !incomingByUid.has(p.uid) && onAddFriend && (
+                                <button
+                                  type="button"
+                                  title={`Add ${p.displayName}`}
+                                  aria-label={`Add ${p.displayName}`}
+                                  onClick={() => onAddFriend(p.uid)}
+                                  className="btn-tactile rounded-lg bg-[var(--surface-subtle)] p-1.5 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+                                >
+                                  <UserPlus className="h-3 w-3" />
+                                </button>
+                              )}
+                              {incomingByUid.has(p.uid) && onAcceptFriendRequest && (
+                                <button
+                                  type="button"
+                                  title={`Accept ${p.displayName}`}
+                                  aria-label={`Accept ${p.displayName}`}
+                                  onClick={() => onAcceptFriendRequest(incomingByUid.get(p.uid)!)}
+                                  className="btn-tactile rounded-lg bg-emerald-600 px-1.5 py-1 text-[9.5px] font-bold text-white"
+                                >
+                                  Accept
+                                </button>
+                              )}
+                              {sentUids.has(p.uid) && (
+                                <span className="rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[9px] text-slate-500">
+                                  Sent
+                                </span>
+                              )}
                               {onChallengeFriend && (
                                 <button
                                   type="button"
