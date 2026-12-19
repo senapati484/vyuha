@@ -1,12 +1,14 @@
-//! Phase 2.2: Iterative deepening, time manager, atomic stop flag, and triangular PV table.
+//! Phase 2.4: Transposition table + staged move ordering (TT, SEE/MVV-LVA, promos, killers, history).
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use vyuha_core::{Board, Color, Move, MoveList};
+use vyuha_core::{Board, Color, Move, MoveList, Piece};
 
+use crate::ordering::{pick_next_move, score_captures, score_moves, MoveHeuristics};
 use crate::score::{eval_material, mated_in, piece_value, DRAW_SCORE, INFINITY};
 use crate::see::see_ge;
 use crate::time::{TimeManager, MAX_PLY};
+use crate::tt::{Bound, TranspositionTable};
 
 /// Search termination constraints.
 #[derive(Clone, Debug, Default)]
@@ -55,6 +57,7 @@ pub struct SearchResult {
     pub seldepth: u8,
     pub nodes: u64,
     pub elapsed_ms: u64,
+    pub hashfull: u32,
     pub pv: Vec<Move>,
 }
 
@@ -103,16 +106,20 @@ pub struct Searcher {
     nodes: u64,
     seldepth: u8,
     pv: PvTable,
+    tt: TranspositionTable,
+    heuristics: MoveHeuristics,
     stop_flag: Option<Arc<AtomicBool>>,
     tm: TimeManager,
 }
 
 impl Searcher {
-    pub fn new(_hash_mb: usize) -> Self {
+    pub fn new(hash_mb: usize) -> Self {
         Self {
             nodes: 0,
             seldepth: 0,
             pv: PvTable::new(),
+            tt: TranspositionTable::new(hash_mb),
+            heuristics: MoveHeuristics::new(),
             stop_flag: None,
             tm: TimeManager::new(&SearchLimits::default(), true, None),
         }
@@ -122,16 +129,28 @@ impl Searcher {
         self.stop_flag = Some(flag);
     }
 
+    pub fn resize_tt(&mut self, mb: usize) {
+        self.tt.resize(mb);
+    }
+
+    pub fn hashfull(&self) -> u32 {
+        self.tt.hashfull()
+    }
+
     pub fn clear(&mut self) {
         self.nodes = 0;
         self.seldepth = 0;
         self.pv = PvTable::new();
+        self.tt.clear();
+        self.heuristics.clear();
     }
 
     pub fn search(&mut self, board: &mut Board, limits: &SearchLimits) -> SearchResult {
         self.nodes = 0;
         self.seldepth = 0;
         self.pv = PvTable::new();
+        self.tt.new_search();
+        self.heuristics.age_history();
         self.tm = TimeManager::new(limits, board.side() == Color::White, self.stop_flag.clone());
 
         let max_depth = limits.max_depth.unwrap_or((MAX_PLY - 1) as u8).min((MAX_PLY - 1) as u8);
@@ -139,7 +158,6 @@ impl Searcher {
         let mut completed_depth = 0;
         let mut best_pv = Vec::new();
 
-        // Fallback legal move so even an immediate abort returns a legal move.
         let mut root_moves = MoveList::new();
         board.generate_legal_moves(&mut root_moves);
         if root_moves.is_empty() {
@@ -150,6 +168,7 @@ impl Searcher {
                 seldepth: 0,
                 nodes: 0,
                 elapsed_ms: 0,
+                hashfull: self.tt.hashfull(),
                 pv: vec![],
             };
         }
@@ -179,6 +198,7 @@ impl Searcher {
             seldepth: self.seldepth,
             nodes: self.nodes,
             elapsed_ms: self.tm.elapsed_ms(),
+            hashfull: self.tt.hashfull(),
             pv: best_pv,
         }
     }
@@ -187,6 +207,10 @@ impl Searcher {
         if self.tm.check_abort(self.nodes) {
             return 0;
         }
+        let orig_alpha = alpha;
+        let is_root = ply == 0;
+        let is_pv = beta - alpha > 1;
+
         self.nodes += 1;
         if ply as u8 > self.seldepth {
             self.seldepth = ply as u8;
@@ -200,7 +224,7 @@ impl Searcher {
         let mut moves = MoveList::new();
         board.generate_legal_moves(&mut moves);
 
-        // Checkmate / stalemate priority over 50-move/repetition draws.
+        // Checkmate / stalemate priority over 50-move / repetition draws.
         if moves.is_empty() {
             return if board.in_check() {
                 mated_in(ply)
@@ -209,16 +233,37 @@ impl Searcher {
             };
         }
 
-        if ply > 0 && (board.is_fifty_move_draw() || board.is_repetition(1) || board.is_insufficient_material()) {
+        // Check draws BEFORE TT cutoff.
+        if !is_root && (board.is_fifty_move_draw() || board.is_repetition(1) || board.is_insufficient_material()) {
             return DRAW_SCORE;
+        }
+
+        let hash = board.hash();
+        let mut tt_move = Move::NONE;
+        if let Some(entry) = self.tt.probe(hash, ply) {
+            tt_move = entry.best_move;
+            if !is_pv && entry.depth >= depth as i8 {
+                match entry.bound {
+                    Bound::Exact => return entry.score,
+                    Bound::Lower if entry.score >= beta => return entry.score,
+                    Bound::Upper if entry.score <= alpha => return entry.score,
+                    _ => {}
+                }
+            }
         }
 
         if depth == 0 {
             return self.qsearch(board, ply, 0, alpha, beta);
         }
 
+        let mut scores = [0i32; 256];
+        score_moves(board, &moves, &mut scores, &self.heuristics, tt_move, ply);
+
         let mut best_score = -INFINITY;
-        for &mv in moves.as_slice() {
+        let mut best_move = Move::NONE;
+
+        for i in 0..moves.len() {
+            let mv = pick_next_move(&mut moves, &mut scores, i);
             board.make_move(mv);
             let score = -self.negamax(board, depth - 1, ply + 1, -beta, -alpha);
             board.unmake_move(mv);
@@ -228,19 +273,42 @@ impl Searcher {
             }
             if score > best_score {
                 best_score = score;
+                best_move = mv;
                 if score > alpha {
                     alpha = score;
                     self.pv.update(ply, mv);
                     if alpha >= beta {
+                        if !mv.is_capture() && !mv.is_promotion() {
+                            self.heuristics.record_killer(ply, mv);
+                            let bonus = (depth as i32) * (depth as i32);
+                            self.heuristics.update_history(board.side(), mv, bonus);
+                            // Penalize earlier quiet moves that failed to cause a cutoff.
+                            for j in 0..i {
+                                let prev = moves.get(j);
+                                if !prev.is_capture() && !prev.is_promotion() {
+                                    self.heuristics.update_history(board.side(), prev, -bonus);
+                                }
+                            }
+                        }
                         break;
                     }
                 }
             }
         }
+
+        let bound = if best_score <= orig_alpha {
+            Bound::Upper
+        } else if best_score >= beta {
+            Bound::Lower
+        } else {
+            Bound::Exact
+        };
+        self.tt.store(hash, depth as i8, best_score, bound, best_move, ply);
+
         best_score
     }
 
-    /// Quiescence search: resolves tactical captures and promotions to avoid the horizon effect.
+    /// Quiescence search with TT move ordering, MVV-LVA, SEE pruning, and delta pruning.
     fn qsearch(&mut self, board: &mut Board, ply: usize, qply: u8, mut alpha: i32, beta: i32) -> i32 {
         if self.tm.check_abort(self.nodes) {
             return 0;
@@ -256,16 +324,30 @@ impl Searcher {
             return DRAW_SCORE;
         }
 
+        let hash = board.hash();
+        let mut tt_move = Move::NONE;
+        if let Some(entry) = self.tt.probe(hash, ply) {
+            tt_move = entry.best_move;
+            match entry.bound {
+                Bound::Exact => return entry.score,
+                Bound::Lower if entry.score >= beta => return entry.score,
+                Bound::Upper if entry.score <= alpha => return entry.score,
+                _ => {}
+            }
+        }
+
         let in_check = board.in_check();
         if in_check {
-            // In check we must consider all legal evasions (cannot stand pat).
             let mut moves = MoveList::new();
             board.generate_legal_moves(&mut moves);
             if moves.is_empty() {
                 return mated_in(ply);
             }
+            let mut scores = [0i32; 256];
+            score_moves(board, &moves, &mut scores, &self.heuristics, tt_move, ply);
             let mut best_score = -INFINITY;
-            for &mv in moves.as_slice() {
+            for i in 0..moves.len() {
+                let mv = pick_next_move(&mut moves, &mut scores, i);
                 board.make_move(mv);
                 let score = -self.qsearch(board, ply + 1, qply + 1, -beta, -alpha);
                 board.unmake_move(mv);
@@ -293,7 +375,6 @@ impl Searcher {
             alpha = stand_pat;
         }
 
-        // Big delta pruning: even winning a queen + margin cannot reach alpha.
         const DELTA_MARGIN: i32 = 200;
         if stand_pat + 900 + DELTA_MARGIN < alpha {
             return alpha;
@@ -301,13 +382,15 @@ impl Searcher {
 
         let mut captures = MoveList::new();
         board.generate_legal_captures(&mut captures);
-        let mut best_score = stand_pat;
+        let mut scores = [0i32; 256];
+        score_captures(board, &captures, &mut scores, &self.heuristics, tt_move);
 
-        for &mv in captures.as_slice() {
-            // Skip clearly losing captures unless it's a promotion.
+        let mut best_score = stand_pat;
+        for i in 0..captures.len() {
+            let mv = pick_next_move(&mut captures, &mut scores, i);
             if !mv.is_promotion() {
                 let victim_val = if mv.is_en_passant() {
-                    piece_value(vyuha_core::Piece::Pawn)
+                    piece_value(Piece::Pawn)
                 } else if let Some((_, p)) = board.piece_at(mv.to()) {
                     piece_value(p)
                 } else {

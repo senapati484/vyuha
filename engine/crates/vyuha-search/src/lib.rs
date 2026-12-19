@@ -1,15 +1,18 @@
 //! Vyuha search: evaluation, search, strength limiting, mistake model, and reasoning trace.
 
 pub mod bench;
+pub mod ordering;
 pub mod score;
 pub mod search;
 pub mod see;
 pub mod time;
+pub mod tt;
 
 pub use bench::{run_bench, BenchResult, BENCH_FENS};
 pub use score::{eval_material, is_mate_score, mate_in, mated_in, piece_value, score_to_mate_moves, MATE_SCORE};
 pub use search::{SearchLimits, SearchResult, Searcher};
 pub use see::{is_hanging_piece, see, see_ge};
+pub use tt::{Bound, TTEntry, TTProbe, TranspositionTable};
 
 /// Crate identity retained from workspace scaffold.
 pub const CRATE_NAME: &str = "vyuha-search";
