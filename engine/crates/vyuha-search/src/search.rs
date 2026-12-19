@@ -65,6 +65,19 @@ impl SearchLimits {
     }
 }
 
+/// Live iteration info emitted by iterative deepening for UCI / Web Worker thinking bar.
+#[derive(Clone, Debug)]
+pub struct SearchInfo {
+    pub depth: u8,
+    pub seldepth: u8,
+    pub score: i32,
+    pub nodes: u64,
+    pub elapsed_ms: u64,
+    pub nps: u64,
+    pub hashfull: u32,
+    pub pv: Vec<Move>,
+}
+
 /// Result returned by a completed search.
 #[derive(Clone, Debug)]
 pub struct SearchResult {
@@ -164,6 +177,15 @@ impl Searcher {
     }
 
     pub fn search(&mut self, board: &mut Board, limits: &SearchLimits) -> SearchResult {
+        self.search_with_info(board, limits, |_| {})
+    }
+
+    pub fn search_with_info<F: FnMut(&SearchInfo)>(
+        &mut self,
+        board: &mut Board,
+        limits: &SearchLimits,
+        mut on_info: F,
+    ) -> SearchResult {
         self.nodes = 0;
         self.seldepth = 0;
         self.pv = PvTable::new();
@@ -231,12 +253,31 @@ impl Searcher {
             if self.tm.aborted && depth > 1 {
                 break;
             }
+            if self.tm.aborted && self.nodes == 0 {
+                break;
+            }
             best_score = score;
             completed_depth = depth;
             best_pv = self.pv.root_pv();
             if let Some(&m) = best_pv.first() {
                 best_move = m;
             }
+            let elapsed_ms = self.tm.elapsed_ms();
+            let nps = if elapsed_ms == 0 {
+                self.nodes
+            } else {
+                (self.nodes as u128 * 1000 / elapsed_ms as u128) as u64
+            };
+            on_info(&SearchInfo {
+                depth: completed_depth,
+                seldepth: self.seldepth,
+                score: best_score,
+                nodes: self.nodes,
+                elapsed_ms,
+                nps,
+                hashfull: self.tt.hashfull(),
+                pv: best_pv.clone(),
+            });
             if self.tm.should_stop_soft(self.nodes) {
                 break;
             }

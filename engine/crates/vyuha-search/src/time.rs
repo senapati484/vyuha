@@ -20,7 +20,7 @@ pub struct TimeManager {
 
 impl TimeManager {
     pub fn new(limits: &SearchLimits, side_is_white: bool, stop_flag: Option<Arc<AtomicBool>>) -> Self {
-        let overhead = limits.move_overhead_ms.min(500);
+        let overhead = limits.move_overhead_ms.clamp(0, 500);
         let (soft_limit_ms, hard_limit_ms) = if limits.infinite {
             (None, None)
         } else if let Some(mt) = limits.movetime_ms {
@@ -37,7 +37,7 @@ impl TimeManager {
                 let mtg = limits.movestogo.unwrap_or(30).max(1);
                 let base = usable / mtg + (inc * 3) / 4;
                 let soft = base.min((usable * 4) / 5).max(1);
-                let hard = (base * 3).min((usable * 9) / 10).max(soft);
+                let hard = (base * 2).min((usable * 3) / 4).max(soft);
                 (Some(soft), Some(hard))
             } else {
                 (None, None)
@@ -92,8 +92,8 @@ impl TimeManager {
                 return true;
             }
         }
-        // Poll atomic flag & clock every 1024 nodes to keep overhead negligible.
-        if (nodes & 1023) == 0 {
+        // Poll atomic flag & clock every 512 nodes to prevent flagging at ultra-bullet.
+        if (nodes & 511) == 0 {
             if let Some(flag) = &self.stop_flag {
                 if flag.load(Ordering::Relaxed) {
                     self.aborted = true;

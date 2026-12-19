@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 3 — Tapered Hand-Written Evaluation (`vyuha-search::eval::hce`)
-- **Next Phase:** Phase 4 — Native UCI & Strength Testing (`vyuha-uci` + `tools/`)
+- **Completed Phase:** Phase 4 — Native UCI & Strength Testing (`vyuha-uci` + `tools/`)
+- **Next Phase:** Phase 5 — WASM & Browser App (`vyuha-wasm` + `web/`)
 
 ## Repository Layout
 ```text
@@ -14,10 +14,13 @@ Vyuha/
 │   └── crates/
 │       ├── vyuha-core/             # Bitboards, fancy magic movegen, Zobrist, perft (Phase 1 DONE)
 │       ├── vyuha-search/           # PVS, TT, SEE, LMR, pruning, tapered HCE + EvalBreakdown (Phases 2–3 DONE)
-│       ├── vyuha-uci/              # Native CLI binary `vyuha` (scaffold)
+│       ├── vyuha-uci/              # Threaded UCI protocol, options, bench CLI (Phase 4 DONE)
 │       └── vyuha-wasm/             # cdylib + rlib for single-threaded chunked WASM (scaffold)
 ├── web/                            # Next.js 16.5.3 App Router, React 19.3.1, TypeScript, Tailwind 4.3.3
 ├── tools/
+│   ├── sprt.sh                     # fastchess SPRT runner (default: tc=10+0.1, concurrency=4)
+│   ├── gauntlet.sh                 # Stockfish UCI_Elo gauntlet runner (1320+)
+│   ├── openings_mini.epd           # 20 balanced classical starter openings
 │   ├── datagen/                    # Placeholder for self-play binary shards pipeline (Phase 7)
 │   └── train/                      # Placeholder for bullet --features metal configs (Phase 7)
 ├── docs/
@@ -41,9 +44,8 @@ Vyuha/
 
 ## Host Baseline
 - Apple M2 (`arm64`), 8 cores (4P + 4E, fanless Air), 8 GiB RAM, ~29 GiB free disk
-- Installed: `rustc 1.98.0`, `cargo`, `node v24.19.0`, `npm`, `git`, `python3`, `Homebrew 7.0.18`
+- Installed: `rustc 1.98.0`, `cargo`, `node v24.19.0`, `npm`, `git`, `python3`, `Homebrew 7.0.18`, `stockfish 19`, `fastchess alpha 1.8.3` (`tools/bin/fastchess`)
 - Not yet installed (needed later):
-  - Phase 4: `stockfish` (`brew install stockfish`), `fastchess-mac-arm64` release
   - Phase 5: `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`), `wasm-pack`
 
 ## Locked Decisions (Summary — see `docs/ADR.md`)
@@ -76,8 +78,15 @@ Vyuha/
 - `vyuha bench 8` (with full HCE): **`1,294,928` nodes**, **`265 ms`**, **`4.89M NPS`**.
 - All unit & tactics tests pass (0 warnings).
 
-## Next Step (Phase 4)
-1. Install `stockfish` (`brew install stockfish`) and `fastchess-mac-arm64` release binary.
-2. In `vyuha-uci`: full threaded UCI protocol (`uci`, `isready`, `ucinewgame`, `position`, `go`, `stop`, `quit`, `bench`), options (`Hash`, `Threads`, `Move Overhead`, `MultiPV`, `UCI_LimitStrength`, `UCI_Elo`), standard `info` lines with `pv`, `hashfull`, `nps`, `score cp/mate`.
-3. Add `tools/sprt.sh` (`fastchess`, `-concurrency 4`, `tc=10+0.1`, `-repeat`, `-sprt elo0=0 elo1=5`) and `tools/gauntlet.sh` (vs Stockfish `UCI_Elo` 1320+), and document both in `docs/TESTING.md`.
-4. Exit check: plays full legal games against Stockfish via `fastchess` with zero illegal moves; SPRT script prints a verdict.
+## Phase 4 Verified Matches & Tests
+- Live piped UCI check: `depth 11 / seldepth 22` in `84 ms` (`3.78M NPS`), `stop` latency **`0.15 ms`**.
+- **Vyuha vs Stockfish 19 (`UCI_Elo=1320`, `2+0.05`):** **`8–0–0` (`100.00%`)**, 0 illegal moves, 0 crashes.
+- **Vyuha vs Stockfish 19 (`UCI_Elo=2000`, `2+0.05`):** **`5–1–0` (`83.33%`, `+279.6 Elo`, `99.28% LOS`)**, 0 illegal moves, 0 crashes.
+- `tools/sprt.sh` verified with `fastchess` printing real `LLR` verdict (`20` games at `1+0.02`, `LLR: -0.24 (-2.94, 2.94)`).
+- Time-control polish after ultra-bullet check: `Move Overhead` default raised to `20 ms`, hard limit tightened (`2x base`, `3/4 usable`), polling tightened to every `512` nodes.
+
+## Next Step (Phase 5)
+1. Install `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`) and `wasm-pack`.
+2. Build `vyuha-wasm` (single-threaded, `simd128` target feature) with **chunked cancelable search slices** so `Stop`, `Resign`, and `Takeback` stay instant without COOP/COEP headers.
+3. Build `web/` chess UI using `chess.js` v1+ (BSD-2-Clause), `react-chessboard` v5+ (MIT, `"use client"`), and **original SVG piece art** (zero chess.com assets, zero GPL deps), typed Web Worker protocol, clocks, captured pieces, flip, takeback, hint, arrows/highlights, promotion picker, move list navigation, PGN/FEN copy & import, sounds, light/dark themes, responsive mobile layout.
+4. Exit check: full game playable on desktop & mobile widths; 50 random legal-move games confirm `chess.js` and `vyuha-core` agree on legality at every ply.

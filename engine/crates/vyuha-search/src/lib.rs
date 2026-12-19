@@ -12,7 +12,7 @@ pub mod tt;
 pub use bench::{run_bench, BenchResult, BENCH_FENS};
 pub use eval::{evaluate, evaluate_breakdown, EvalBreakdown, Score};
 pub use score::{eval_material, is_mate_score, mate_in, mated_in, piece_value, score_to_mate_moves, MATE_SCORE};
-pub use search::{SearchLimits, SearchResult, Searcher};
+pub use search::{SearchInfo, SearchLimits, SearchResult, Searcher};
 pub use see::{is_hanging_piece, see, see_ge};
 pub use tt::{Bound, TTEntry, TTProbe, TranspositionTable};
 

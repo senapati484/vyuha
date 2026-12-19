@@ -20,6 +20,7 @@ web/.vercel/
 engine/crates/vyuha-wasm/pkg/
 
 # Datagen / NNUE Training / Fastchess Artifacts
+tools/bin/
 tools/datagen/data/
 tools/train/checkpoints/
 tools/train/runs/
@@ -27,6 +28,7 @@ tools/results/
 *.binpack
 *.pgn
 *.epd
+!tools/openings_mini.epd
 *.log
 
 # Local secrets & env
