@@ -1,0 +1,35 @@
+# OS & Editors
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Rust
+engine/target/
+**/target/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/pkg/
+web/.vercel/
+*.tsbuildinfo
+
+# WASM build artifacts
+engine/crates/vyuha-wasm/pkg/
+
+# Datagen / NNUE Training / Fastchess Artifacts
+tools/datagen/data/
+tools/train/checkpoints/
+tools/train/runs/
+tools/results/
+*.binpack
+*.pgn
+*.epd
+*.log
+
+# Local secrets & env
+.env
+.env.*
+!.env.example

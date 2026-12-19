@@ -1,0 +1,14 @@
+[package]
+name = "vyuha-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "WebAssembly bindings (single-threaded, chunked search) for Vyuha in the browser."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vyuha-core = { path = "../vyuha-core" }
+vyuha-search = { path = "../vyuha-search" }

@@ -1,0 +1,15 @@
+[package]
+name = "vyuha-uci"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Native UCI CLI, bench runner, and self-play datagen entrypoint for Vyuha."
+
+[[bin]]
+name = "vyuha"
+path = "src/main.rs"
+
+[dependencies]
+vyuha-core = { path = "../vyuha-core" }
+vyuha-search = { path = "../vyuha-search" }

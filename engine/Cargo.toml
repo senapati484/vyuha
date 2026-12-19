@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vyuha-core",
+    "crates/vyuha-search",
+    "crates/vyuha-uci",
+    "crates/vyuha-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Sayan Senapati"]
+description = "Vyuha — a from-scratch Rust chess engine, human-style Elo bot ladder, and explainable move reasoning system."
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+[profile.bench]
+inherits = "release"
+debug = true
