@@ -1,0 +1,112 @@
+//! Search time manager supporting movetime, increment clocks, movestogo, and Move Overhead.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::search::SearchLimits;
+
+pub const MAX_PLY: usize = 128;
+
+#[derive(Clone, Debug)]
+pub struct TimeManager {
+    start: Instant,
+    soft_limit_ms: Option<u64>,
+    hard_limit_ms: Option<u64>,
+    max_nodes: Option<u64>,
+    stop_flag: Option<Arc<AtomicBool>>,
+    pub aborted: bool,
+}
+
+impl TimeManager {
+    pub fn new(limits: &SearchLimits, side_is_white: bool, stop_flag: Option<Arc<AtomicBool>>) -> Self {
+        let overhead = limits.move_overhead_ms.min(500);
+        let (soft_limit_ms, hard_limit_ms) = if limits.infinite {
+            (None, None)
+        } else if let Some(mt) = limits.movetime_ms {
+            let hard = mt.saturating_sub(overhead).max(1);
+            (Some(hard), Some(hard))
+        } else {
+            let (time, inc) = if side_is_white {
+                (limits.wtime_ms, limits.winc_ms.unwrap_or(0))
+            } else {
+                (limits.btime_ms, limits.binc_ms.unwrap_or(0))
+            };
+            if let Some(remaining) = time {
+                let usable = remaining.saturating_sub(overhead).max(1);
+                let mtg = limits.movestogo.unwrap_or(30).max(1);
+                let base = usable / mtg + (inc * 3) / 4;
+                let soft = base.min((usable * 4) / 5).max(1);
+                let hard = (base * 3).min((usable * 9) / 10).max(soft);
+                (Some(soft), Some(hard))
+            } else {
+                (None, None)
+            }
+        };
+
+        Self {
+            start: Instant::now(),
+            soft_limit_ms,
+            hard_limit_ms,
+            max_nodes: limits.max_nodes,
+            stop_flag,
+            aborted: false,
+        }
+    }
+
+    #[inline(always)]
+    pub fn elapsed_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    /// Returns `true` if a completed iteration should stop before starting the next depth.
+    #[inline]
+    pub fn should_stop_soft(&self, nodes: u64) -> bool {
+        if let Some(flag) = &self.stop_flag {
+            if flag.load(Ordering::Relaxed) {
+                return true;
+            }
+        }
+        if let Some(max_n) = self.max_nodes {
+            if nodes >= max_n {
+                return true;
+            }
+        }
+        if let Some(soft) = self.soft_limit_ms {
+            if self.elapsed_ms() >= soft {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Periodic hard-stop check inside search nodes.
+    #[inline(always)]
+    pub fn check_abort(&mut self, nodes: u64) -> bool {
+        if self.aborted {
+            return true;
+        }
+        if let Some(max_n) = self.max_nodes {
+            if nodes >= max_n {
+                self.aborted = true;
+                return true;
+            }
+        }
+        // Poll atomic flag & clock every 1024 nodes to keep overhead negligible.
+        if (nodes & 1023) == 0 {
+            if let Some(flag) = &self.stop_flag {
+                if flag.load(Ordering::Relaxed) {
+                    self.aborted = true;
+                    return true;
+                }
+            }
+            if let Some(hard) = self.hard_limit_ms {
+                if self.elapsed_ms() >= hard {
+                    self.aborted = true;
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}

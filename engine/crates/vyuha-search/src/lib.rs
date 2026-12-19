@@ -3,6 +3,7 @@
 pub mod bench;
 pub mod score;
 pub mod search;
+pub mod time;
 
 pub use bench::{run_bench, BenchResult, BENCH_FENS};
 pub use score::{eval_material, is_mate_score, mate_in, mated_in, piece_value, score_to_mate_moves, MATE_SCORE};

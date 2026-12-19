@@ -1,9 +1,11 @@
-//! Phase 2.1 baseline: Negamax with alpha-beta, material evaluation, mate & draw scoring.
+//! Phase 2.2: Iterative deepening, time manager, atomic stop flag, and triangular PV table.
 
-use std::time::Instant;
-use vyuha_core::{Board, Move, MoveList};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use vyuha_core::{Board, Color, Move, MoveList};
 
-use crate::score::{mated_in, eval_material, DRAW_SCORE, INFINITY};
+use crate::score::{eval_material, mated_in, DRAW_SCORE, INFINITY};
+use crate::time::{TimeManager, MAX_PLY};
 
 /// Search termination constraints.
 #[derive(Clone, Debug, Default)]
@@ -55,9 +57,53 @@ pub struct SearchResult {
     pub pv: Vec<Move>,
 }
 
+/// Triangular principal variation table.
+pub struct PvTable {
+    len: [usize; MAX_PLY],
+    table: [[Move; MAX_PLY]; MAX_PLY],
+}
+
+impl Default for PvTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PvTable {
+    pub fn new() -> Self {
+        Self {
+            len: [0; MAX_PLY],
+            table: [[Move::NONE; MAX_PLY]; MAX_PLY],
+        }
+    }
+
+    #[inline(always)]
+    pub fn clear_ply(&mut self, ply: usize) {
+        self.len[ply] = 0;
+    }
+
+    #[inline(always)]
+    pub fn update(&mut self, ply: usize, mv: Move) {
+        self.table[ply][0] = mv;
+        let child_len = if ply + 1 < MAX_PLY { self.len[ply + 1] } else { 0 };
+        let max_copy = child_len.min(MAX_PLY - 1 - ply);
+        for i in 0..max_copy {
+            self.table[ply][i + 1] = self.table[ply + 1][i];
+        }
+        self.len[ply] = max_copy + 1;
+    }
+
+    pub fn root_pv(&self) -> Vec<Move> {
+        self.table[0][..self.len[0]].to_vec()
+    }
+}
+
 pub struct Searcher {
     nodes: u64,
     seldepth: u8,
+    pv: PvTable,
+    stop_flag: Option<Arc<AtomicBool>>,
+    tm: TimeManager,
 }
 
 impl Searcher {
@@ -65,67 +111,90 @@ impl Searcher {
         Self {
             nodes: 0,
             seldepth: 0,
+            pv: PvTable::new(),
+            stop_flag: None,
+            tm: TimeManager::new(&SearchLimits::default(), true, None),
         }
+    }
+
+    pub fn set_stop_flag(&mut self, flag: Arc<AtomicBool>) {
+        self.stop_flag = Some(flag);
     }
 
     pub fn clear(&mut self) {
         self.nodes = 0;
         self.seldepth = 0;
+        self.pv = PvTable::new();
     }
 
     pub fn search(&mut self, board: &mut Board, limits: &SearchLimits) -> SearchResult {
         self.nodes = 0;
         self.seldepth = 0;
-        let depth = limits.max_depth.unwrap_or(4);
-        let start = Instant::now();
+        self.pv = PvTable::new();
+        self.tm = TimeManager::new(limits, board.side() == Color::White, self.stop_flag.clone());
 
-        let (score, best_move) = self.negamax_root(board, depth);
-        let elapsed_ms = start.elapsed().as_millis() as u64;
+        let max_depth = limits.max_depth.unwrap_or((MAX_PLY - 1) as u8).min((MAX_PLY - 1) as u8);
+        let mut best_score = 0;
+        let mut completed_depth = 0;
+        let mut best_pv = Vec::new();
+
+        // Fallback legal move so even an immediate abort returns a legal move.
+        let mut root_moves = MoveList::new();
+        board.generate_legal_moves(&mut root_moves);
+        if root_moves.is_empty() {
+            return SearchResult {
+                best_move: Move::NONE,
+                score: if board.in_check() { mated_in(0) } else { DRAW_SCORE },
+                depth: 0,
+                seldepth: 0,
+                nodes: 0,
+                elapsed_ms: 0,
+                pv: vec![],
+            };
+        }
+        let mut best_move = root_moves.get(0);
+
+        for depth in 1..=max_depth {
+            self.pv.clear_ply(0);
+            let score = self.negamax(board, depth, 0, -INFINITY, INFINITY);
+            if self.tm.aborted && depth > 1 {
+                break;
+            }
+            best_score = score;
+            completed_depth = depth;
+            best_pv = self.pv.root_pv();
+            if let Some(&m) = best_pv.first() {
+                best_move = m;
+            }
+            if self.tm.should_stop_soft(self.nodes) {
+                break;
+            }
+        }
 
         SearchResult {
             best_move,
-            score,
-            depth,
+            score: best_score,
+            depth: completed_depth,
             seldepth: self.seldepth,
             nodes: self.nodes,
-            elapsed_ms,
-            pv: if best_move.is_none() { vec![] } else { vec![best_move] },
+            elapsed_ms: self.tm.elapsed_ms(),
+            pv: best_pv,
         }
-    }
-
-    fn negamax_root(&mut self, board: &mut Board, depth: u8) -> (i32, Move) {
-        let mut moves = MoveList::new();
-        board.generate_legal_moves(&mut moves);
-        if moves.is_empty() {
-            return (if board.in_check() { mated_in(0) } else { DRAW_SCORE }, Move::NONE);
-        }
-
-        let mut alpha = -INFINITY;
-        let beta = INFINITY;
-        let mut best_score = -INFINITY;
-        let mut best_move = moves.get(0);
-
-        for &mv in moves.as_slice() {
-            board.make_move(mv);
-            let score = -self.negamax(board, depth.saturating_sub(1), 1, -beta, -alpha);
-            board.unmake_move(mv);
-
-            if score > best_score {
-                best_score = score;
-                best_move = mv;
-                if score > alpha {
-                    alpha = score;
-                }
-            }
-        }
-        (best_score, best_move)
     }
 
     fn negamax(&mut self, board: &mut Board, depth: u8, ply: usize, mut alpha: i32, beta: i32) -> i32 {
+        if self.tm.check_abort(self.nodes) {
+            return 0;
+        }
         self.nodes += 1;
         if ply as u8 > self.seldepth {
             self.seldepth = ply as u8;
         }
+        if ply >= MAX_PLY - 1 {
+            return eval_material(board);
+        }
+
+        self.pv.clear_ply(ply);
 
         let mut moves = MoveList::new();
         board.generate_legal_moves(&mut moves);
@@ -153,14 +222,18 @@ impl Searcher {
             let score = -self.negamax(board, depth - 1, ply + 1, -beta, -alpha);
             board.unmake_move(mv);
 
+            if self.tm.aborted {
+                return 0;
+            }
             if score > best_score {
                 best_score = score;
-            }
-            if score > alpha {
-                alpha = score;
-            }
-            if alpha >= beta {
-                break;
+                if score > alpha {
+                    alpha = score;
+                    self.pv.update(ply, mv);
+                    if alpha >= beta {
+                        break;
+                    }
+                }
             }
         }
         best_score
