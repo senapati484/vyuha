@@ -4,9 +4,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Award,
+  Bot,
   Check,
+  ChevronRight,
   Copy,
   Flame,
+  GraduationCap,
   Heart,
   MessageSquare,
   Pencil,
@@ -135,34 +138,44 @@ function matchCoachFromName(name: string, coachId?: string) {
   return VYUHA_COACHES.find((c) => c.name.toLowerCase() === normalized) ?? null;
 }
 
-const MODE_CHIP_CLS: Record<string, string> = {
-  online: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  friend: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  coach: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  bot: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-};
+function formatShortTc(g: CloudSavedGame): string {
+  if (!g.tcKey || g.tcKey === "∞" || g.tcKey === "0+0") return "∞";
+  const parts = g.tcKey.split("+");
+  const base = Number(parts[0]);
+  const inc = Number(parts[1] ?? 0);
+  if (Number.isFinite(base) && base > 0) {
+    const mins = Math.round(base / 60);
+    return inc > 0 ? `${mins}|${inc}` : `${mins} min`;
+  }
+  return g.tcKey;
+}
 
-function SideAvatar({
+function ModeIcon({ game }: { game: CloudSavedGame }) {
+  if (game.kind === "coach") return <GraduationCap className="h-5 w-5 text-amber-500" />;
+  if (game.kind === "bot") return <Bot className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />;
+  if (game.category === "bullet") return <Zap className="h-5 w-5 text-amber-500" />;
+  if (game.category === "blitz") return <Flame className="h-5 w-5 text-orange-500" />;
+  if (game.kind === "online" || game.kind === "friend") {
+    return <Timer className="h-5 w-5 text-emerald-500" />;
+  }
+  return <Timer className="h-5 w-5 text-emerald-500" />;
+}
+
+function PlayerRowAvatar({
   name,
   photoURL,
   botId,
   coachId,
   isSelf,
-  side,
 }: {
   name: string;
   photoURL?: string | null;
   botId?: string;
   coachId?: string;
   isSelf?: boolean;
-  side: "w" | "b";
 }) {
   const coach = matchCoachFromName(name, coachId);
   const bot = !coach ? matchBotFromName(name, botId) : null;
-  const ringCls =
-    side === "w"
-      ? "ring-2 ring-[#ebe5d8] dark:ring-white/75"
-      : "ring-2 ring-[#1e293b] dark:ring-slate-500";
 
   if (photoURL) {
     return (
@@ -170,37 +183,39 @@ function SideAvatar({
       <img
         src={photoURL}
         alt=""
-        className={`h-7 w-7 shrink-0 rounded-lg object-cover ${ringCls}`}
+        className="h-6 w-6 shrink-0 rounded-md object-cover"
         referrerPolicy="no-referrer"
       />
     );
   }
   if (coach) {
     return (
-      <span className={`shrink-0 rounded-lg ${ringCls}`}>
-        <CharacterAvatar
-          seed={coach.id}
-          accent={coach.accent}
-          skin={coach.skin}
-          hair={coach.hair}
-          outfit={coach.outfit}
-          glasses={coach.glasses}
-          beard={coach.beard}
-          size="xs"
-        />
-      </span>
+      <CharacterAvatar
+        seed={coach.id}
+        accent={coach.accent}
+        skin={coach.skin}
+        hair={coach.hair}
+        outfit={coach.outfit}
+        glasses={coach.glasses}
+        beard={coach.beard}
+        size="xs"
+        className="!h-6 !w-6 !rounded-md"
+      />
     );
   }
   if (bot) {
     return (
-      <span className={`shrink-0 rounded-lg ${ringCls}`}>
-        <CharacterAvatar seed={bot.id} accent={bot.accent} size="xs" />
-      </span>
+      <CharacterAvatar
+        seed={bot.id}
+        accent={bot.accent}
+        size="xs"
+        className="!h-6 !w-6 !rounded-md"
+      />
     );
   }
   return (
     <span
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white ${ringCls} ${
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white ${
         isSelf ? "bg-emerald-600" : "bg-sky-600"
       }`}
     >
@@ -442,8 +457,16 @@ export function ProfileView({
     : "Member";
   const onlineNow = uid ? Boolean(presenceMap[uid] || isOwnProfile) : false;
 
-  const renderGamesTable = (rows: CloudSavedGame[]) => (
-    <div className="overflow-x-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_6px_22px_-16px_rgba(15,23,42,0.22)]">
+  const renderGamesTable = (
+    rows: CloudSavedGame[],
+    opts?: { headerTitle?: string; onSeeMore?: () => void }
+  ) => (
+    <div className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_6px_22px_-16px_rgba(15,23,42,0.22)]">
+      {opts?.headerTitle && (
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+          <h2 className="text-sm font-bold tracking-tight">{opts.headerTitle}</h2>
+        </div>
+      )}
       {rows.length === 0 ? (
         <div className="px-5 py-12 text-center text-xs text-slate-500 dark:text-slate-400">
           {selectedOpponent ? (
@@ -462,173 +485,229 @@ export function ProfileView({
           )}
         </div>
       ) : (
-        <table className="w-full min-w-[560px] text-left text-xs">
-          <thead className="border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)]/75 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            <tr>
-              <th className="px-3.5 py-2.5">Mode</th>
-              <th className="px-3 py-2.5">Players</th>
-              <th className="px-2 py-2.5 text-center">Outcome</th>
-              <th className="px-2 py-2.5 text-center">Acc</th>
-              <th className="px-2 py-2.5 text-center">Moves</th>
-              <th className="px-2 py-2.5">Date</th>
-              <th className="px-3.5 py-2.5 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-hairline)]">
-            {rows.map((g) => {
-              const out = outcomeMeta(g);
-              const myAcc = g.playerColor === "w" ? g.whiteAccuracy : g.blackAccuracy;
-              const oppName = g.opponentName;
-              const meName = profile?.displayName ?? "You";
-              const meRating =
-                g.ratingBefore ??
-                profile?.ratings[
-                  g.category && g.category !== "unlimited" ? g.category : "rapid"
-                ] ??
-                1200;
-              const whiteLabel = g.white?.name ?? (g.playerColor === "w" ? meName : oppName);
-              const whiteRating =
-                g.white?.rating ?? (g.playerColor === "w" ? meRating : g.opponentRating);
-              const whitePhoto =
-                g.white?.photoURL ??
-                (g.playerColor === "w" ? profile?.photoURL : g.opponentPhoto);
-              const whiteUid = g.white?.uid ?? (g.playerColor === "w" ? profile?.uid : undefined);
-              const blackLabel = g.black?.name ?? (g.playerColor === "b" ? meName : oppName);
-              const blackRating =
-                g.black?.rating ?? (g.playerColor === "b" ? meRating : g.opponentRating);
-              const blackPhoto =
-                g.black?.photoURL ??
-                (g.playerColor === "b" ? profile?.photoURL : g.opponentPhoto);
-              const blackUid = g.black?.uid ?? (g.playerColor === "b" ? profile?.uid : undefined);
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[580px] text-left text-xs">
+            <thead className="border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)]/60 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <tr>
+                <th className="w-[68px] px-3 py-2.5" aria-label="Mode" />
+                <th className="px-2 py-2.5">Players</th>
+                <th className="px-2 py-2.5 text-center">Result</th>
+                <th className="px-2 py-2.5 text-center">Accuracy</th>
+                <th className="px-2 py-2.5 text-center">Moves</th>
+                <th className="px-2 py-2.5 text-right">Date</th>
+                <th className="w-10 px-3 py-2.5" aria-label="Favorite" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-hairline)]">
+              {rows.map((g) => {
+                const out = outcomeMeta(g);
+                const lower = g.result.toLowerCase();
+                const isDraw = out.label === "DRAW";
+                const whiteWon =
+                  !isDraw && (lower === "1-0" || lower.includes("white wins"));
+                const wScore = isDraw ? "½" : whiteWon ? "1" : "0";
+                const bScore = isDraw ? "½" : whiteWon ? "0" : "1";
+                const chipGlyph = out.label === "WIN" ? "+" : out.label === "LOSS" ? "−" : "=";
+                const chipCls =
+                  out.label === "WIN"
+                    ? "bg-emerald-600 text-white"
+                    : out.label === "LOSS"
+                    ? "bg-rose-600 text-white"
+                    : "bg-slate-500 text-white";
+                const hasAcc =
+                  typeof g.whiteAccuracy === "number" && typeof g.blackAccuracy === "number";
 
-              return (
-                <tr key={g.gameId} className="transition-colors hover:bg-[var(--surface-subtle)]/45">
-                  <td className="px-3.5 py-2.5 align-middle">
-                    <span className="inline-flex flex-col items-start gap-0.5">
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase ${
-                          MODE_CHIP_CLS[g.kind] ?? MODE_CHIP_CLS.bot
-                        }`}
-                      >
-                        {g.kind}
-                      </span>
-                      <span className="pl-0.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                        {g.tcKey ?? "∞"}
-                      </span>
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="space-y-1.5 text-[11.5px]">
-                      <div className="flex items-center gap-2">
-                        <SideAvatar
-                          name={whiteLabel}
-                          photoURL={whitePhoto}
-                          botId={g.white?.botId}
-                          coachId={g.playerColor === "b" ? g.coachId : undefined}
-                          isSelf={g.playerColor === "w"}
-                          side="w"
-                        />
-                        {whiteUid && whiteUid !== profile?.uid ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenFriendProfile(whiteUid)}
-                            className="truncate font-semibold hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
-                          >
-                            {whiteLabel}
-                          </button>
-                        ) : (
-                          <span className="truncate font-semibold">{whiteLabel}</span>
-                        )}
-                        <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                          {whiteRating}
+                const oppName = g.opponentName;
+                const meName = profile?.displayName ?? "You";
+                const meRating =
+                  g.ratingBefore ??
+                  profile?.ratings[
+                    g.category && g.category !== "unlimited" ? g.category : "rapid"
+                  ] ??
+                  1200;
+                const whiteLabel = g.white?.name ?? (g.playerColor === "w" ? meName : oppName);
+                const whiteRating =
+                  g.white?.rating ?? (g.playerColor === "w" ? meRating : g.opponentRating);
+                const whitePhoto =
+                  g.white?.photoURL ??
+                  (g.playerColor === "w" ? profile?.photoURL : g.opponentPhoto);
+                const whiteUid =
+                  g.white?.uid ?? (g.playerColor === "w" ? profile?.uid : undefined);
+                const blackLabel = g.black?.name ?? (g.playerColor === "b" ? meName : oppName);
+                const blackRating =
+                  g.black?.rating ?? (g.playerColor === "b" ? meRating : g.opponentRating);
+                const blackPhoto =
+                  g.black?.photoURL ??
+                  (g.playerColor === "b" ? profile?.photoURL : g.opponentPhoto);
+                const blackUid =
+                  g.black?.uid ?? (g.playerColor === "b" ? profile?.uid : undefined);
+
+                return (
+                  <tr
+                    key={g.gameId}
+                    className="transition-colors hover:bg-[var(--surface-subtle)]/45"
+                  >
+                    <td className="px-3 py-3 text-center align-middle">
+                      <div className="flex flex-col items-center justify-center gap-0.5">
+                        <ModeIcon game={g} />
+                        <span className="font-mono text-[10px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                          {formatShortTc(g)}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <SideAvatar
-                          name={blackLabel}
-                          photoURL={blackPhoto}
-                          botId={g.black?.botId}
-                          coachId={g.playerColor === "w" ? g.coachId : undefined}
-                          isSelf={g.playerColor === "b"}
-                          side="b"
-                        />
-                        {blackUid && blackUid !== profile?.uid ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenFriendProfile(blackUid)}
-                            className="truncate font-semibold hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
-                          >
-                            {blackLabel}
-                          </button>
-                        ) : (
-                          <span className="truncate font-semibold">{blackLabel}</span>
-                        )}
-                        <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                          {blackRating}
-                        </span>
-                      </div>
-                      {g.opening && (
-                        <div className="truncate pl-9 text-[10px] text-slate-500 dark:text-slate-400">
-                          {g.opening}
+                    </td>
+
+                    <td className="px-2 py-2.5 align-middle">
+                      <div className="space-y-1 text-[12px]">
+                        <div className="flex items-center gap-2">
+                          <PlayerRowAvatar
+                            name={whiteLabel}
+                            photoURL={whitePhoto}
+                            botId={g.white?.botId}
+                            coachId={g.playerColor === "b" ? g.coachId : undefined}
+                            isSelf={g.playerColor === "w"}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-[#f4f0e6] ring-1 ring-black/25 dark:ring-white/30"
+                          />
+                          {whiteUid && whiteUid !== profile?.uid ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenFriendProfile(whiteUid)}
+                              className="truncate font-semibold hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
+                            >
+                              {whiteLabel}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onReviewGame(g, uid)}
+                              className="truncate text-left font-semibold hover:text-emerald-600 dark:hover:text-emerald-400"
+                            >
+                              {whiteLabel}
+                            </button>
+                          )}
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                            ({whiteRating})
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-2 py-2.5 text-center">
-                    <span
-                      className={`inline-flex rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide ${out.cls}`}
-                    >
-                      {out.label}
-                    </span>
-                    {typeof g.ratingDelta === "number" && (
-                      <div
-                        className={`mt-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${
-                          g.ratingDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
-                        }`}
-                      >
-                        {g.ratingDelta >= 0 ? `+${g.ratingDelta}` : g.ratingDelta}
+                        <div className="flex items-center gap-2">
+                          <PlayerRowAvatar
+                            name={blackLabel}
+                            photoURL={blackPhoto}
+                            botId={g.black?.botId}
+                            coachId={g.playerColor === "w" ? g.coachId : undefined}
+                            isSelf={g.playerColor === "b"}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-[#334155] ring-1 ring-black/20 dark:bg-[#1e293b] dark:ring-white/30"
+                          />
+                          {blackUid && blackUid !== profile?.uid ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenFriendProfile(blackUid)}
+                              className="truncate font-semibold hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
+                            >
+                              {blackLabel}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onReviewGame(g, uid)}
+                              className="truncate text-left font-semibold hover:text-emerald-600 dark:hover:text-emerald-400"
+                            >
+                              {blackLabel}
+                            </button>
+                          )}
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                            ({blackRating})
+                          </span>
+                        </div>
                       </div>
-                    )}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-[11px] font-semibold tabular-nums">
-                    {typeof myAcc === "number" ? `${myAcc.toFixed(0)}%` : "—"}
-                  </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-[11px] text-slate-600 tabular-nums dark:text-slate-300">
-                    {g.movesCount ?? Math.ceil((g.plyCount ?? 0) / 2)}
-                  </td>
-                  <td className="px-2 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    {new Date(g.dateMs).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                  </td>
-                  <td className="px-3.5 py-2.5 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onReviewGame(g, uid)}
-                        className="btn-tactile rounded-lg bg-emerald-500/12 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-600 hover:text-white dark:text-emerald-200"
-                      >
-                        Review
-                      </button>
+                    </td>
+
+                    <td className="px-2 py-2.5 text-center align-middle">
+                      <div className="inline-flex items-center gap-2">
+                        <span className="flex flex-col font-mono text-[11.5px] font-bold leading-snug tabular-nums">
+                          <span>{wScore}</span>
+                          <span>{bScore}</span>
+                        </span>
+                        <span
+                          className={`flex h-4 w-4 items-center justify-center rounded-[4px] font-mono text-[11px] font-bold leading-none ${chipCls}`}
+                          title={out.label}
+                        >
+                          {chipGlyph}
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="px-2 py-2.5 text-center align-middle">
+                      {hasAcc ? (
+                        <button
+                          type="button"
+                          onClick={() => onReviewGame(g, uid)}
+                          title="Open cached game review"
+                          className="inline-flex flex-col font-mono text-[11px] font-semibold leading-snug text-slate-700 tabular-nums hover:text-emerald-600 dark:text-slate-200 dark:hover:text-emerald-400"
+                        >
+                          <span>{g.whiteAccuracy!.toFixed(1)}</span>
+                          <span>{g.blackAccuracy!.toFixed(1)}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onReviewGame(g, uid)}
+                          className="btn-tactile rounded-lg bg-[var(--surface-subtle)] px-3 py-1.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-[var(--border-hairline)] hover:bg-emerald-600 hover:text-white hover:ring-emerald-600 dark:text-emerald-200"
+                        >
+                          Review
+                        </button>
+                      )}
+                    </td>
+
+                    <td className="px-2 py-2.5 text-center align-middle font-mono text-[11.5px] text-slate-700 tabular-nums dark:text-slate-300">
+                      {g.movesCount ?? Math.ceil((g.plyCount ?? 0) / 2)}
+                    </td>
+
+                    <td className="whitespace-nowrap px-2 py-2.5 text-right align-middle text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                      {new Date(g.dateMs).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                    </td>
+
+                    <td className="px-3 py-2.5 text-right align-middle">
                       {isOwnProfile && uid && (
                         <button
                           type="button"
                           aria-label={g.starred ? "Unstar game" : "Star game"}
                           onClick={() => void toggleStar(g)}
-                          className="btn-tactile rounded-lg p-1.5 hover:bg-[var(--surface-subtle)]"
+                          className="btn-tactile rounded-lg p-1 hover:bg-[var(--surface-subtle)]"
                         >
                           <Heart
-                            className={`h-3.5 w-3.5 ${
+                            className={`h-4 w-4 ${
                               g.starred ? "fill-rose-500 text-rose-500" : "text-slate-400"
                             }`}
                           />
                         </button>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {opts?.onSeeMore && (
+        <button
+          type="button"
+          onClick={opts.onSeeMore}
+          className="flex w-full items-center justify-center gap-1 border-t border-[var(--border-hairline)] py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-[var(--surface-subtle)]/70 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white"
+        >
+          See More
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
       )}
     </div>
   );
@@ -871,20 +950,11 @@ export function ProfileView({
               </div>
             </div>
 
-            {/* Recent Games Table */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold tracking-tight">Game History ({allGames.length})</h2>
-                <button
-                  type="button"
-                  onClick={() => setTab("games")}
-                  className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                >
-                  All games &amp; opponents →
-                </button>
-              </div>
-              {renderGamesTable(allGames.slice(0, 6))}
-            </div>
+            {/* Recent Games Card */}
+            {renderGamesTable(allGames.slice(0, 5), {
+              headerTitle: `Game History (${allGames.length})`,
+              onSeeMore: () => setTab("games"),
+            })}
           </div>
 
           {/* Right Companion Column */}
