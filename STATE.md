@@ -3,8 +3,8 @@
 > Read this file first in every session. Update it last before committing.
 
 ## Current Status
-- **Completed Phase:** Phase 0 — Scaffold, Decisions & Tooling Check
-- **Next Phase:** Phase 1 — Board Representation & Move Generation (`vyuha-core`)
+- **Completed Phase:** Phase 1 — Board Representation & Move Generation (`vyuha-core`)
+- **Next Phase:** Phase 2 — Search Core (`vyuha-search`)
 
 ## Repository Layout
 ```text
@@ -12,7 +12,7 @@ Vyuha/
 ├── engine/
 │   ├── Cargo.toml                  # Rust workspace (edition 2021, MIT, release fat LTO)
 │   └── crates/
-│       ├── vyuha-core/             # Bitboards, fancy magic movegen, Zobrist, perft (scaffold)
+│       ├── vyuha-core/             # Bitboards, fancy magic movegen, Zobrist, perft (Phase 1 DONE)
 │       ├── vyuha-search/           # Tapered HCE + NNUE, PVS search, trace, mistake model (scaffold)
 │       ├── vyuha-uci/              # Native CLI binary `vyuha` (scaffold)
 │       └── vyuha-wasm/             # cdylib + rlib for single-threaded chunked WASM (scaffold)
@@ -53,8 +53,20 @@ Vyuha/
 - Two-tier Elo calibration: Stockfish `UCI_Elo` for `>= 1320`, internal anchors for `< 1320`
 - Hardware-aware datagen: pilot 10–20M binary positions before scaling to 100M+
 
-## Next Step (Phase 1)
-In `vyuha-core`:
-1. Write perft & edge-case unit tests first (startpos depths 1–6, Kiwipete depths 1–4, CPW Positions 3–6, EP horizontal pin, castling rights, underpromotion, 50-move mate priority).
-2. Implement `Bitboard`, `Square`, `Piece`/`Color`, packed 16-bit `Move`, fixed-size `MoveList`, `StateInfo`, seeded Zobrist hashing, fancy magic slider tables, legal move gen, FEN parse/print, draw detection.
-3. Exit check: all perft tests pass and `perft 6` from startpos runs in `< 10s` in `--release`.
+## Phase 1 Verified Benchmarks & Tests
+- `cargo test -p vyuha-core --release` — 8/8 perft tests + 8/8 rules tests PASS (0 warnings)
+- `cargo test --workspace` (debug, full Zobrist `debug_assert_eq!`) — ALL PASS
+- `startpos perft(5) + perft(6)` (`123,925,933` nodes) in **`0.354s`** release (~350M NPS on Apple M2, target `< 10s`)
+- Perft suites verified: startpos 0–6, Kiwipete 1–4, CPW Positions 3–6, Promotion Stress Position 7 (`n1n5/PPPk4/...`)
+
+## Next Step (Phase 2)
+In `vyuha-search` (one commit per step with deterministic fixed-depth `bench` numbers):
+1. Negamax + alpha-beta + material eval + mate scoring (`MATE - ply`) + draw detection.
+2. Iterative deepening + time manager (`movetime`, `wtime/btime/winc/binc`, `movestogo`, `depth`, `nodes`, `Move Overhead`).
+3. Quiescence search (captures + promotions, stand-pat, delta pruning, check awareness).
+4. SEE (Static Exchange Evaluation).
+5. Transposition table (power-of-2, Zobrist, depth-preferred/age replacement, mate normalization).
+6. Staged move ordering (TT → SEE/MVV-LVA captures → promotions → killers → history → losing captures).
+7. PVS + triangular PV table.
+8. Aspiration windows, check extensions, NMP (zugzwang guard), RFP, futility, razoring, IIR, LMP, LMR.
+- Exit check: solves 20/20 mate-in-2 puzzles; fixed-depth `bench` is 100% deterministic.
