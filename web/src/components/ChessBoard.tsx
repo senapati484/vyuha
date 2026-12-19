@@ -3,7 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Chess, Square } from "chess.js";
 import { ChessPiece, PieceCode } from "./pieces";
+import { MOVE_BADGE_META, MoveBadge } from "./MoveBadge";
 import { ANIM_DURATION_MS, AnimMode, BOARD_THEMES, BoardThemeId } from "@/lib/preferences";
+import { MoveClass } from "@/lib/review";
 
 export interface Arrow {
   from: string;
@@ -11,17 +13,90 @@ export interface Arrow {
   color?: string;
 }
 
+export interface Premove {
+  from: string;
+  to: string;
+  promotion?: string;
+}
+
 interface ChessBoardProps {
   fen: string;
   orientation: "w" | "b";
   interactive: boolean;
+  playerColor?: "w" | "b";
+  canPremove?: boolean;
+  premove?: Premove | null;
+  onPremove?: (pm: Premove | null) => void;
   lastMove: { from: string; to: string } | null;
   checkSquare: string | null;
   hintArrow?: Arrow | null;
+  reviewBadge?: MoveClass | null;
   themeId: BoardThemeId;
   animMode: AnimMode;
   showCoords: boolean;
   onMove: (from: string, to: string, promotion?: string) => boolean;
+}
+
+function canPremoveShape(code: PieceCode, from: string, to: string): boolean {
+  if (from === to) return false;
+  const f1 = from.charCodeAt(0) - 97;
+  const r1 = parseInt(from[1], 10) - 1;
+  const f2 = to.charCodeAt(0) - 97;
+  const r2 = parseInt(to[1], 10) - 1;
+  const df = f2 - f1;
+  const dr = r2 - r1;
+  const af = Math.abs(df);
+  const ar = Math.abs(dr);
+  const kind = code[1];
+  const isWhite = code[0] === "w";
+  switch (kind) {
+    case "p": {
+      const dir = isWhite ? 1 : -1;
+      const startRank = isWhite ? 1 : 6;
+      if (dr === dir && af <= 1) return true;
+      if (df === 0 && r1 === startRank && dr === dir * 2) return true;
+      return false;
+    }
+    case "n":
+      return (af === 1 && ar === 2) || (af === 2 && ar === 1);
+    case "b":
+      return af === ar && af > 0;
+    case "r":
+      return (af === 0 || ar === 0) && af + ar > 0;
+    case "q":
+      return af === ar || af === 0 || ar === 0;
+    case "k":
+      return (af <= 1 && ar <= 1) || (ar === 0 && af === 2 && f1 === 4 && (r1 === 0 || r1 === 7));
+    default:
+      return false;
+  }
+}
+
+function buildArrowGeometry(from: string, to: string, orientation: "w" | "b"): { path: string; isKnight: boolean } {
+  const p1 = sqToCoords(from, orientation);
+  const p2 = sqToCoords(to, orientation);
+  const x1 = p1.col * 100 + 50;
+  const y1 = p1.row * 100 + 50;
+  const x2 = p2.col * 100 + 50;
+  const y2 = p2.row * 100 + 50;
+  const dx = p2.col - p1.col;
+  const dy = p2.row - p1.row;
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+
+  if ((adx === 1 && ady === 2) || (adx === 2 && ady === 1)) {
+    // Chess.com-style crisp L-shaped knight arrow along the long axis.
+    const cornerX = adx > ady ? x2 : x1;
+    const cornerY = adx > ady ? y1 : y2;
+    const endX = x2 === cornerX ? x2 : x2 - Math.sign(x2 - cornerX) * 20;
+    const endY = y2 === cornerY ? y2 : y2 - Math.sign(y2 - cornerY) * 20;
+    return { path: `M ${x1} ${y1} L ${cornerX} ${cornerY} L ${endX} ${endY}`, isKnight: true };
+  }
+
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const endX = x2 - ((x2 - x1) / len) * 20;
+  const endY = y2 - ((y2 - y1) / len) * 20;
+  return { path: `M ${x1} ${y1} L ${endX} ${endY}`, isKnight: false };
 }
 
 interface TrackedPiece {
@@ -283,9 +358,14 @@ export function ChessBoard({
   fen,
   orientation,
   interactive,
+  playerColor = "w",
+  canPremove = false,
+  premove = null,
+  onPremove,
   lastMove,
   checkSquare,
   hintArrow,
+  reviewBadge = null,
   themeId,
   animMode,
   showCoords,
@@ -306,6 +386,7 @@ export function ChessBoard({
     code: PieceCode;
     x: number;
     y: number;
+    hoverSq: Square | null;
   } | null>(null);
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string; color: "w" | "b" } | null>(null);
   const [userArrows, setUserArrows] = useState<Arrow[]>([]);
@@ -346,25 +427,42 @@ export function ChessBoard({
     return () => window.clearTimeout(timer);
   }, [ripple, durationMs]);
 
-  // Clear pointer origin ref if board becomes non-interactive.
+  const canInteractNow = interactive || canPremove;
+  const isPremoveMode = !interactive && canPremove;
+
+  // Clear pointer origin ref if board cannot interact at all.
   useEffect(() => {
-    if (!interactive) {
+    if (!canInteractNow) {
       pointerOriginRef.current = null;
     }
-  }, [interactive]);
+  }, [canInteractNow]);
 
-  const effectiveSelected = interactive ? selected : null;
-  const effectiveDragState = interactive ? dragState : null;
+  const effectiveSelected = canInteractNow ? selected : null;
+  const effectiveDragState = canInteractNow ? dragState : null;
 
   const legalTargets = useMemo(() => {
     if (!effectiveSelected) return new Map<string, boolean>();
+    if (isPremoveMode) {
+      const code = pieces.get(effectiveSelected);
+      if (!code || code[0] !== playerColor) return new Map<string, boolean>();
+      const map = new Map<string, boolean>();
+      for (const f of FILES) {
+        for (const r of RANKS) {
+          const sq = `${f}${r}`;
+          if (canPremoveShape(code, effectiveSelected, sq)) {
+            map.set(sq, Boolean(pieces.get(sq)));
+          }
+        }
+      }
+      return map;
+    }
     const moves = chess.moves({ square: effectiveSelected as Square, verbose: true });
     const map = new Map<string, boolean>();
     for (const m of moves) {
       map.set(m.to, Boolean(m.captured));
     }
     return map;
-  }, [chess, effectiveSelected]);
+  }, [chess, effectiveSelected, isPremoveMode, pieces, playerColor]);
 
   const getSquareFromPointer = (clientX: number, clientY: number): Square | null => {
     const el = boardRef.current;
@@ -377,6 +475,15 @@ export function ChessBoard({
 
   const tryMove = (from: string, to: string, wasDragged = false) => {
     if (from === to) return false;
+    if (isPremoveMode) {
+      const piece = pieces.get(from);
+      if (!piece || piece[0] !== playerColor || !canPremoveShape(piece, from, to)) return false;
+      const toRank = to[1];
+      const promo = piece[1] === "p" && (toRank === "8" || toRank === "1") ? "q" : undefined;
+      onPremove?.({ from, to, promotion: promo });
+      setSelected(null);
+      return true;
+    }
     const moves = chess.moves({ square: from as Square, verbose: true });
     const matching = moves.filter((m) => m.to === to);
     if (matching.length === 0) return false;
@@ -406,6 +513,7 @@ export function ChessBoard({
 
     if (e.button === 2) {
       rightDragFrom.current = sq;
+      if (premove) onPremove?.(null);
       return;
     }
 
@@ -416,7 +524,7 @@ export function ChessBoard({
       setMarkedSquares(new Set());
     }
 
-    if (!interactive) return;
+    if (!canInteractNow) return;
 
     if (effectiveSelected && legalTargets.has(sq)) {
       tryMove(effectiveSelected, sq, false);
@@ -424,12 +532,14 @@ export function ChessBoard({
     }
 
     const code = pieces.get(sq);
-    if (code && code[0] === chess.turn()) {
+    const selectableColor = isPremoveMode ? playerColor : chess.turn();
+    if (code && code[0] === selectableColor) {
       setSelected(sq);
       e.currentTarget.setPointerCapture(e.pointerId);
       pointerOriginRef.current = { x: e.clientX, y: e.clientY, from: sq, code };
     } else {
       setSelected(null);
+      if (premove) onPremove?.(null);
     }
   };
 
@@ -448,6 +558,7 @@ export function ChessBoard({
       code: origin.code,
       x: e.clientX - rect.left,
       y: e.clientY - rect.top,
+      hoverSq: getSquareFromPointer(e.clientX, e.clientY),
     });
   };
 
@@ -465,10 +576,17 @@ export function ChessBoard({
           return next;
         });
       } else {
+        const arrowColor = e.shiftKey
+          ? "#10b981"
+          : e.altKey
+          ? "#0ea5e9"
+          : e.ctrlKey || e.metaKey
+          ? "#ef4444"
+          : "#f59e0b";
         setUserArrows((prev) => {
-          const exists = prev.findIndex((a) => a.from === from && a.to === to);
+          const exists = prev.findIndex((a) => a.from === from && a.to === to && a.color === arrowColor);
           if (exists >= 0) return prev.filter((_, i) => i !== exists);
-          return [...prev, { from, to, color: "#f59e0b" }];
+          return [...prev, { from, to, color: arrowColor }];
         });
       }
       return;
@@ -508,6 +626,9 @@ export function ChessBoard({
           const isLight = (row + col) % 2 === 0;
           const code = pieces.get(sq);
           const isLast = Boolean(lastMove && (lastMove.from === sq || lastMove.to === sq));
+          const isReviewDest = Boolean(reviewBadge && lastMove && lastMove.to === sq);
+          const isPremoveSq = Boolean(premove && (premove.from === sq || premove.to === sq));
+          const isDragHover = Boolean(effectiveDragState && effectiveDragState.hoverSq === sq);
           const isSel = effectiveSelected === sq;
           const isMarked = markedSquares.has(sq);
           const isCheck = checkSquare === sq;
@@ -536,6 +657,21 @@ export function ChessBoard({
                   className="pointer-events-none absolute inset-0"
                   style={{ backgroundColor: theme.select }}
                 />
+              )}
+              {isReviewDest && reviewBadge && (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{ backgroundColor: MOVE_BADGE_META[reviewBadge].tint }}
+                />
+              )}
+              {isPremoveSq && (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{ backgroundColor: "rgba(244, 63, 94, 0.36)" }}
+                />
+              )}
+              {isDragHover && (
+                <div className="pointer-events-none absolute inset-0 ring-[4px] ring-inset ring-white/70" />
               )}
               {isMarked && (
                 <div className="pointer-events-none absolute inset-0 bg-[#ef4444]/40" />
@@ -670,43 +806,65 @@ export function ChessBoard({
         })}
       </div>
 
-      {/* Layer 4: Animated SVG Arrow Layer */}
+      {/* Layer 4: Animated SVG Arrow Layer (with L-shaped Knight paths & modifier colors) */}
       {allArrows.length > 0 && (
         <svg className="pointer-events-none absolute inset-0 z-30 h-full w-full" viewBox="0 0 800 800">
           <defs>
-            <marker id="arrow-amber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b" fillOpacity="0.88" />
+            <marker id="arrow-amber" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b" fillOpacity="0.9" />
             </marker>
-            <marker id="arrow-emerald" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981" fillOpacity="0.92" />
+            <marker id="arrow-emerald" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981" fillOpacity="0.94" />
+            </marker>
+            <marker id="arrow-sky" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#0ea5e9" fillOpacity="0.92" />
+            </marker>
+            <marker id="arrow-red" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444" fillOpacity="0.92" />
             </marker>
           </defs>
           {allArrows.map((a) => {
-            const p1 = sqToCoords(a.from, orientation);
-            const p2 = sqToCoords(a.to, orientation);
-            const x1 = p1.col * 100 + 50;
-            const y1 = p1.row * 100 + 50;
-            const x2 = p2.col * 100 + 50;
-            const y2 = p2.row * 100 + 50;
-            const isHint = a.color === "#10b981";
+            const { path } = buildArrowGeometry(a.from, a.to, orientation);
+            const col = a.color ?? "#f59e0b";
+            const markerId =
+              col === "#10b981"
+                ? "url(#arrow-emerald)"
+                : col === "#0ea5e9"
+                ? "url(#arrow-sky)"
+                : col === "#ef4444"
+                ? "url(#arrow-red)"
+                : "url(#arrow-amber)";
             return (
-              <line
-                key={`${a.from}-${a.to}-${a.color ?? "amber"}`}
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
+              <path
+                key={`${a.from}-${a.to}-${col}`}
+                d={path}
+                fill="none"
                 pathLength={1}
                 className="anim-arrow-draw"
-                stroke={isHint ? "#10b981" : "#f59e0b"}
+                stroke={col}
                 strokeWidth="15"
                 strokeLinecap="round"
-                markerEnd={isHint ? "url(#arrow-emerald)" : "url(#arrow-amber)"}
+                strokeLinejoin="round"
+                markerEnd={markerId}
               />
             );
           })}
         </svg>
       )}
+
+      {/* Layer 4.5: Game Review Corner Classification Badge */}
+      {reviewBadge && lastMove && (() => {
+        const dest = sqToCoords(lastMove.to, orientation);
+        return (
+          <div
+            key={`badge-${lastMove.from}-${lastMove.to}-${reviewBadge}`}
+            className="pointer-events-none absolute left-0 top-0 z-35 flex h-[12.5%] w-[12.5%] items-start justify-end p-0.5"
+            style={{ transform: `translate3d(${dest.col * 100}%, ${dest.row * 100}%, 0)` }}
+          >
+            <MoveBadge classification={reviewBadge} size="board" className="anim-badge-pop" />
+          </div>
+        );
+      })()}
 
       {/* Layer 5: Floating Dragged Piece */}
       {effectiveDragState && (

@@ -315,6 +315,25 @@ input:focus-visible,
   animation: land-ring calc(var(--piece-anim-ms, 260ms) * 1.05) var(--ease-settle) both;
 }
 
+@keyframes badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.anim-badge-pop {
+  animation: badge-pop 210ms var(--ease-settle) both;
+}
+
 .btn-tactile {
   transition: transform 95ms var(--ease-settle), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
@@ -335,7 +354,8 @@ input:focus-visible,
   .anim-piece-lift,
   .anim-knight-hop,
   .anim-depart-fade,
-  .anim-land-ring {
+  .anim-land-ring,
+  .anim-badge-pop {
     animation-duration: 1ms !important;
   }
   .piece-glide {

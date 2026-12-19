@@ -13,6 +13,8 @@ import {
   Handshake,
   History,
   Lightbulb,
+  Maximize2,
+  Minimize2,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -20,7 +22,8 @@ import {
   Undo2,
   Upload,
 } from "lucide-react";
-import { Arrow, ChessBoard } from "./ChessBoard";
+import { Arrow, ChessBoard, Premove } from "./ChessBoard";
+import { MoveBadge, MOVE_BADGE_META } from "./MoveBadge";
 import { ChessPiece, PieceCode } from "./pieces";
 import { TracePanel } from "./TracePanel";
 import { AdaptiveChart } from "./AdaptiveChart";
@@ -43,6 +46,7 @@ import {
   stepAdaptiveElo,
 } from "@/lib/adaptive";
 import { lookupOpening } from "@/lib/openings";
+import { BotMoment, pickBotLine } from "@/lib/botDialogue";
 import {
   getPreferencesSnapshot,
   getServerPreferencesSnapshot,
@@ -53,6 +57,7 @@ import {
 import {
   classifyMove,
   cpToWinPct,
+  describeReviewedPly,
   GameReviewSummary,
   MoveClass,
   PlyReview,
@@ -131,13 +136,27 @@ function formatScore(score: number, mate: number | null, sideToMove: "w" | "b"):
 }
 
 const CLASS_STYLE: Record<MoveClass, string> = {
+  great: "text-sky-600 dark:text-sky-400",
   best: "text-emerald-700 dark:text-emerald-400",
   excellent: "text-teal-700 dark:text-teal-400",
-  good: "text-sky-700 dark:text-sky-400",
+  good: "text-slate-600 dark:text-slate-300",
+  book: "text-amber-700 dark:text-amber-400",
+  forced: "text-slate-500 dark:text-slate-400",
   inaccuracy: "text-amber-700 dark:text-amber-400",
   mistake: "text-orange-700 dark:text-orange-400",
   blunder: "text-red-700 dark:text-red-400",
 };
+
+const BREAKDOWN_ORDER: MoveClass[] = [
+  "great",
+  "best",
+  "excellent",
+  "good",
+  "book",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+];
 
 const TABS: Array<{ id: SidebarTab; label: string }> = [
   { id: "moves", label: "Moves" },
@@ -152,9 +171,14 @@ export function VyuhaApp() {
     getServerPreferencesSnapshot
   );
   const [showSettings, setShowSettings] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
   const [activeTab, setActiveTab] = useState<SidebarTab>("moves");
   const [hasUnreadTrace, setHasUnreadTrace] = useState(false);
   const [showPgnTools, setShowPgnTools] = useState(false);
+  const [premove, setPremove] = useState<Premove | null>(null);
+  const [botSpeech, setBotSpeech] = useState<string | null>(() =>
+    pickBotLine(LADDER_BOTS.find((b) => b.id === "ananya")?.elo ?? 1320, "start", 0)
+  );
 
   const [engineReady, setEngineReady] = useState(false);
   const [engineLoadMs, setEngineLoadMs] = useState<number | null>(null);
@@ -210,6 +234,7 @@ export function VyuhaApp() {
     plies: PlyReview[];
   } | null>(null);
   const traceReqIdRef = useRef(0);
+  const applyRef = useRef<((from: string, to: string, promotion?: string, isBot?: boolean) => boolean) | null>(null);
   const soundRef = useRef(prefs.soundOn);
   const animModeRef = useRef(prefs.animMode);
   const startFenRef = useRef(startFen);
@@ -218,6 +243,8 @@ export function VyuhaApp() {
   const fensRef = useRef(fens);
   const adaptiveRef = useRef(adaptive);
   const tcRef = useRef(tc);
+  const premoveRef = useRef<Premove | null>(premove);
+  const premoveTimerRef = useRef<number | null>(null);
   const botDelayTimerRef = useRef<number | null>(null);
   const lastPlayerMoveAtRef = useRef<number>(0);
   const activeTabRef = useRef(activeTab);
@@ -249,6 +276,9 @@ export function VyuhaApp() {
   useEffect(() => {
     tcRef.current = tc;
   }, [tc]);
+  useEffect(() => {
+    premoveRef.current = premove;
+  }, [premove]);
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
@@ -419,7 +449,14 @@ export function VyuhaApp() {
         }
         setGameResult(resultText);
         setShowResultBanner(true);
+        setPremove(null);
         setAnnouncement(`${res.san}. ${resultText}`);
+        const endMoment: BotMoment = c.isCheckmate()
+          ? res.color === playerColor
+            ? "player_won"
+            : "bot_won"
+          : "draw";
+        setBotSpeech(pickBotLine(bot.elo, endMoment, nextUci.length));
         const op = lookupOpening(nextUci);
         void saveGame({
           id: `${Date.now()}`,
@@ -437,15 +474,21 @@ export function VyuhaApp() {
         emitSound("gameover");
       } else if (c.inCheck()) {
         setAnnouncement(`${res.san}, check.`);
+        setBotSpeech(pickBotLine(bot.elo, isBot ? "bot_check" : "player_check", nextUci.length));
         emitSound("check");
       } else if (res.promotion) {
         setAnnouncement(`${res.san}, promotion.`);
+        setBotSpeech(pickBotLine(bot.elo, "promote", nextUci.length));
         emitSound("promote");
       } else if (res.flags.includes("k") || res.flags.includes("q")) {
         setAnnouncement(res.san);
+        setBotSpeech(pickBotLine(bot.elo, "castle", nextUci.length));
         emitSound("castle");
       } else if (res.captured) {
         setAnnouncement(res.san);
+        if (res.captured === "q" || res.captured === "r") {
+          setBotSpeech(pickBotLine(bot.elo, isBot ? "bot_capture_big" : "player_capture_big", nextUci.length));
+        }
         emitSound("capture");
       } else {
         setAnnouncement(res.san);
@@ -454,13 +497,22 @@ export function VyuhaApp() {
 
       if (isBot) {
         setThinking(false);
+        const queued = premoveRef.current;
+        if (queued && !c.isGameOver()) {
+          if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
+          const pmWait = animModeRef.current === "normal" ? 270 : animModeRef.current === "snappy" ? 135 : 0;
+          premoveTimerRef.current = window.setTimeout(() => {
+            premoveTimerRef.current = null;
+            setPremove(null);
+            applyRef.current?.(queued.from, queued.to, queued.promotion, false);
+          }, pmWait);
+        }
       }
       return true;
     },
     [fens, uciMoves, sanMoves, tc, bot.name, bot.elo, playerColor, startFen]
   );
 
-  const applyRef = useRef(applyMoveToState);
   useEffect(() => {
     applyRef.current = applyMoveToState;
   }, [applyMoveToState]);
@@ -528,15 +580,22 @@ export function VyuhaApp() {
 
           if (rs.plyIdx > 0) {
             const moveIdx = rs.plyIdx - 1;
-            const mover: "w" | "b" =
-              fensRef.current[moveIdx] ? new Chess(fensRef.current[moveIdx]).turn() : moveIdx % 2 === 0 ? "w" : "b";
+            const prevFen = fensRef.current[moveIdx];
+            const prevChess = prevFen ? new Chess(prevFen) : null;
+            const mover: "w" | "b" = prevChess ? prevChess.turn() : moveIdx % 2 === 0 ? "w" : "b";
             const wpBefore =
               rs.prevWhiteCp >= 90000 ? 100 : rs.prevWhiteCp <= -90000 ? 0 : cpToWinPct(rs.prevWhiteCp, rs.prevMate);
             const wpAfter =
               whiteCp >= 90000 ? 100 : whiteCp <= -90000 ? 0 : cpToWinPct(whiteCp, mateWhite);
             const winLoss = mover === "w" ? Math.max(0, wpBefore - wpAfter) : Math.max(0, wpAfter - wpBefore);
+            const evalGain = mover === "w" ? wpAfter - wpBefore : wpBefore - wpAfter;
             const uciPlayed = uciMovesRef.current[moveIdx];
             const isTop = uciPlayed === rs.prevBest;
+            const isForced = Boolean(prevChess && prevChess.moves().length === 1);
+            const isBook =
+              startFenRef.current === "startpos" &&
+              rs.plyIdx <= 8 &&
+              Boolean(lookupOpening(uciMovesRef.current.slice(0, rs.plyIdx)));
             rs.plies.push({
               ply: rs.plyIdx,
               san: sanMovesRef.current[moveIdx] ?? uciPlayed,
@@ -548,7 +607,11 @@ export function VyuhaApp() {
               mateWhite,
               winPctLoss: Math.round(winLoss * 10) / 10,
               accuracy: winLossToAccuracy(winLoss),
-              classification: classifyMove(winLoss, isTop),
+              classification: classifyMove(winLoss, isTop, {
+                isBook,
+                isForced,
+                prevEvalSwing: evalGain,
+              }),
             });
           }
 
@@ -634,10 +697,10 @@ export function VyuhaApp() {
             botDelayTimerRef.current = window.setTimeout(() => {
               botDelayTimerRef.current = null;
               if (reqIdRef.current !== expectedReqId) return;
-              applyRef.current(from, to, promo, true);
+              applyRef.current?.(from, to, promo, true);
             }, waitMs);
           } else {
-            applyRef.current(from, to, promo, true);
+            applyRef.current?.(from, to, promo, true);
           }
         }
       }
@@ -723,9 +786,14 @@ export function VyuhaApp() {
       window.clearTimeout(botDelayTimerRef.current);
       botDelayTimerRef.current = null;
     }
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
     reqIdRef.current += 1;
     reviewStateRef.current = null;
     setReviewProgress(null);
+    setPremove(null);
     workerRef.current?.postMessage({ type: "stop" });
     setThinking(false);
   }, []);
@@ -753,6 +821,8 @@ export function VyuhaApp() {
       setBlackSec(chosenTc.baseSec);
       setGameResult(null);
       setShowResultBanner(false);
+      setPremove(null);
+      setBotSpeech(pickBotLine(chosenBot.elo, "start", Math.floor(Date.now() / 1000)));
       setLiveInfo(null);
       setHintArrow(null);
       setTrace(null);
@@ -853,6 +923,8 @@ export function VyuhaApp() {
       else if (e.key.toLowerCase() === "f") setOrientation((o) => (o === "w" ? "b" : "w"));
       else if (e.key.toLowerCase() === "u") handleTakeback();
       else if (e.key.toLowerCase() === "h") handleHint();
+      else if (e.key.toLowerCase() === "z") setZenMode((z) => !z);
+      else if (e.key === "Escape") setPremove(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -997,19 +1069,31 @@ export function VyuhaApp() {
             </div>
           </div>
         </div>
-        {tc.baseSec > 0 && (
-          <div
-            className={`rounded-lg px-2.5 py-1 font-mono text-base font-bold tabular-nums transition-colors duration-200 ${
-              clock > 0 && clock <= 20 && isTurn
-                ? "animate-pulse bg-red-600 text-white"
-                : isTurn
-                ? "bg-emerald-500/15 text-emerald-800 ring-1 ring-emerald-500/45 dark:bg-emerald-500/15 dark:text-emerald-200"
-                : "bg-[var(--surface-subtle)] text-slate-600 dark:text-slate-400"
-            }`}
-          >
-            {formatClock(clock)}
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {isBot && prefs.botBanter && botSpeech && !zenMode && (
+            <button
+              type="button"
+              onClick={() => setBotSpeech(null)}
+              title="Dismiss message"
+              className="anim-panel-reveal hidden max-w-[230px] truncate rounded-xl rounded-bl-sm bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-medium text-slate-700 ring-1 ring-[var(--border-hairline)] hover:opacity-80 sm:block dark:text-slate-200"
+            >
+              “{botSpeech}”
+            </button>
+          )}
+          {tc.baseSec > 0 && (
+            <div
+              className={`rounded-lg px-2.5 py-1 font-mono text-base font-bold tabular-nums transition-colors duration-200 ${
+                clock > 0 && clock <= 20 && isTurn
+                  ? "animate-pulse bg-red-600 text-white"
+                  : isTurn
+                  ? "bg-emerald-500/15 text-emerald-800 ring-1 ring-emerald-500/45 dark:bg-emerald-500/15 dark:text-emerald-200"
+                  : "bg-[var(--surface-subtle)] text-slate-600 dark:text-slate-400"
+              }`}
+            >
+              {formatClock(clock)}
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -1045,6 +1129,15 @@ export function VyuhaApp() {
             </div>
 
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={zenMode ? "Exit focus mode" : "Focus mode"}
+                title={zenMode ? "Exit focus mode (Z)" : "Focus mode (Z)"}
+                onClick={() => setZenMode((z) => !z)}
+                className="btn-tactile hidden rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:inline-flex dark:text-slate-300 dark:hover:bg-white/10"
+              >
+                {zenMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
               <button
                 type="button"
                 aria-label="Saved games"
@@ -1085,7 +1178,11 @@ export function VyuhaApp() {
         </header>
 
         {/* Main Workspace */}
-        <main className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,636px)_364px] lg:justify-center lg:gap-7 lg:py-6">
+        <main
+          className={`mx-auto grid max-w-6xl grid-cols-1 gap-4 px-3 py-3 sm:px-4 lg:justify-center lg:gap-7 lg:py-6 ${
+            zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_364px]"
+          }`}
+        >
           {/* Hero Board Stage */}
           <section className="flex flex-col gap-2.5">
             {renderStrip(topColor, topIsBot)}
@@ -1102,9 +1199,17 @@ export function VyuhaApp() {
                   fen={viewedFen}
                   orientation={orientation}
                   interactive={isAtLatest && isGameActive && chessNow.turn() === playerColor}
+                  playerColor={playerColor}
+                  canPremove={prefs.premoves && isAtLatest && isGameActive && chessNow.turn() !== playerColor}
+                  premove={premove}
+                  onPremove={(pm) => {
+                    setPremove(pm);
+                    if (pm) playSound("premove", soundRef.current);
+                  }}
                   lastMove={lastMove}
                   checkSquare={checkSquare}
                   hintArrow={effectiveHintArrow}
+                  reviewBadge={currentPlyReview?.classification ?? null}
                   themeId={prefs.boardTheme}
                   animMode={prefs.animMode}
                   showCoords={prefs.showCoords}
@@ -1150,7 +1255,7 @@ export function VyuhaApp() {
           </section>
 
           {/* Streamlined Right Panel (3 Tabs) */}
-          <aside className="flex flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm lg:max-h-[696px]">
+          <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm lg:max-h-[696px]`}>
             {/* Compact Engine / Result Status Row */}
             <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
               {gameResult ? (
@@ -1275,16 +1380,8 @@ export function VyuhaApp() {
                         {moveRows.map((row) => {
                           const wRev = review?.plies.find((p) => p.ply === row.wPly);
                           const bRev = row.bPly ? review?.plies.find((p) => p.ply === row.bPly) : undefined;
-                          const dotFor = (cls?: MoveClass) =>
-                            cls === "blunder"
-                              ? "bg-red-500"
-                              : cls === "mistake"
-                              ? "bg-orange-500"
-                              : cls === "inaccuracy"
-                              ? "bg-amber-500"
-                              : null;
-                          const wDot = dotFor(wRev?.classification);
-                          const bDot = dotFor(bRev?.classification);
+                          const showBadge = (cls?: MoveClass) =>
+                            cls && cls !== "good" && cls !== "excellent";
                           return (
                             <React.Fragment key={row.num}>
                               <span className="px-1 py-1 text-right font-mono text-xs text-slate-400 tabular-nums">
@@ -1302,8 +1399,8 @@ export function VyuhaApp() {
                                 }`}
                               >
                                 <span>{row.w}</span>
-                                {wDot && viewPly !== row.wPly && (
-                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${wDot}`} />
+                                {wRev && showBadge(wRev.classification) && viewPly !== row.wPly && (
+                                  <MoveBadge classification={wRev.classification} size="sm" />
                                 )}
                               </button>
                               {row.b && row.bPly ? (
@@ -1319,8 +1416,8 @@ export function VyuhaApp() {
                                   }`}
                                 >
                                   <span>{row.b}</span>
-                                  {bDot && viewPly !== row.bPly && (
-                                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${bDot}`} />
+                                  {bRev && showBadge(bRev.classification) && viewPly !== row.bPly && (
+                                    <MoveBadge classification={bRev.classification} size="sm" />
                                   )}
                                 </button>
                               ) : (
@@ -1377,6 +1474,76 @@ export function VyuhaApp() {
                     </div>
                   ) : review ? (
                     <>
+                      {/* Coach Verdict Card (Chess.com-style coaching + live Rust explain_move link) */}
+                      {currentPlyReview && (
+                        <div className="anim-panel-reveal rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-2.5">
+                          <div className="flex items-start gap-2.5">
+                            <MoveBadge classification={currentPlyReview.classification} size="md" className="mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className={`text-xs font-bold ${MOVE_BADGE_META[currentPlyReview.classification].textClass}`}>
+                                  {MOVE_BADGE_META[currentPlyReview.classification].label} ·{" "}
+                                  <span className="font-mono text-slate-900 dark:text-slate-100">
+                                    {currentPlyReview.san}
+                                  </span>
+                                </span>
+                                <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                                  {currentPlyReview.accuracy.toFixed(0)}%
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                                {describeReviewedPly(
+                                  currentPlyReview,
+                                  chessViewed.isStalemate()
+                                )}
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!workerRef.current) return;
+                                    traceReqIdRef.current += 1;
+                                    setTraceLoading(true);
+                                    selectTab("why");
+                                    workerRef.current.postMessage({
+                                      type: "explain",
+                                      reqId: traceReqIdRef.current,
+                                      fen: startFen,
+                                      moves: uciMoves.slice(0, currentPlyReview.ply - 1),
+                                      moveUci: currentPlyReview.uci,
+                                      depth: 2,
+                                    });
+                                  }}
+                                  className="btn-tactile rounded-md bg-[var(--surface-elevated)] px-2 py-1 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-[var(--border-hairline)] hover:opacity-90 dark:text-emerald-300"
+                                >
+                                  Explain Why?
+                                </button>
+                                {(() => {
+                                  const keyMoments = review.plies.filter(
+                                    (p) =>
+                                      p.classification === "blunder" ||
+                                      p.classification === "mistake" ||
+                                      p.classification === "inaccuracy"
+                                  );
+                                  const nextMoment =
+                                    keyMoments.find((p) => p.ply > viewPly) ?? keyMoments[0];
+                                  if (!nextMoment || nextMoment.ply === viewPly) return null;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => setViewPly(nextMoment.ply)}
+                                      className="btn-tactile rounded-md bg-[var(--surface-elevated)] px-2 py-1 text-[10.5px] font-semibold text-slate-700 ring-1 ring-[var(--border-hairline)] hover:opacity-90 dark:text-slate-200"
+                                    >
+                                      Next moment →
+                                    </button>
+                                  );
+                                })()}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-xl bg-[#f4f0e6] p-3 text-slate-900 ring-1 ring-black/10">
                           <div className="text-[11px] font-medium opacity-70">White accuracy</div>
@@ -1398,20 +1565,40 @@ export function VyuhaApp() {
                         onSelectPly={(ply) => setViewPly(ply)}
                       />
 
-                      <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px] tabular-nums">
-                        <div className="rounded-lg bg-emerald-500/10 py-1.5 text-emerald-700 dark:text-emerald-300">
-                          <span className="font-bold">{review.counts.w.best + review.counts.b.best}</span>
-                          <span className="ml-1 font-sans font-medium opacity-80">Best</span>
+                      {/* Full White vs Black Classification Breakdown */}
+                      <div className="rounded-xl border border-[var(--border-hairline)] px-2.5 py-2">
+                        <div className="mb-1 grid grid-cols-[1fr_2.5rem_2.5rem] text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                          <span>Move quality</span>
+                          <span className="text-center">W</span>
+                          <span className="text-center">B</span>
                         </div>
-                        <div className="rounded-lg bg-amber-500/10 py-1.5 text-amber-700 dark:text-amber-300">
-                          <span className="font-bold">{review.counts.w.inaccuracy + review.counts.b.inaccuracy}</span>
-                          <span className="ml-1 font-sans font-medium opacity-80">Inacc</span>
-                        </div>
-                        <div className="rounded-lg bg-red-500/10 py-1.5 text-red-700 dark:text-red-300">
-                          <span className="font-bold">
-                            {review.counts.w.mistake + review.counts.b.mistake + review.counts.w.blunder + review.counts.b.blunder}
-                          </span>
-                          <span className="ml-1 font-sans font-medium opacity-80">Mist/Bl</span>
+                        <div className="space-y-1">
+                          {BREAKDOWN_ORDER.filter(
+                            (cls) =>
+                              cls === "best" ||
+                              cls === "inaccuracy" ||
+                              cls === "mistake" ||
+                              cls === "blunder" ||
+                              review.counts.w[cls] + review.counts.b[cls] > 0
+                          ).map((cls) => (
+                            <div
+                              key={cls}
+                              className="grid grid-cols-[1fr_2.5rem_2.5rem] items-center text-[11px]"
+                            >
+                              <span className="flex items-center gap-1.5 font-medium">
+                                <MoveBadge classification={cls} size="sm" />
+                                <span className={MOVE_BADGE_META[cls].textClass}>
+                                  {MOVE_BADGE_META[cls].label}
+                                </span>
+                              </span>
+                              <span className="text-center font-mono font-semibold tabular-nums">
+                                {review.counts.w[cls]}
+                              </span>
+                              <span className="text-center font-mono font-semibold tabular-nums">
+                                {review.counts.b[cls]}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
 

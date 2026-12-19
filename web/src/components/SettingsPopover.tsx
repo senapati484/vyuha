@@ -125,6 +125,24 @@ export function SettingsPopover({ open, prefs, onChange, onClose }: SettingsPopo
 
           <button
             type="button"
+            onClick={() => onChange({ premoves: !prefs.premoves })}
+            className="btn-tactile flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
+          >
+            <span className="font-medium">Premoves</span>
+            <span className="font-mono text-[11px] opacity-70">{prefs.premoves ? "On" : "Off"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChange({ botBanter: !prefs.botBanter })}
+            className="btn-tactile flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
+          >
+            <span className="font-medium">Bot banter</span>
+            <span className="font-mono text-[11px] opacity-70">{prefs.botBanter ? "On" : "Off"}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onChange({ dark: !prefs.dark })}
             className="btn-tactile flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
           >

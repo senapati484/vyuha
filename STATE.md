@@ -141,6 +141,15 @@ Vyuha/
   - Upgraded piece glide timing (`normal 260ms`, `snappy 130ms`, `off 0ms`) with landing-beat sound sync (`190ms` / `90ms` / `0ms`).
   - Added GPU `piece-glide-lift` and higher-arc **`piece-knight-hop`** keyframes (knights visibly leap with deeper floating shadow), departure origin fade ring (`anim-depart-fade`), touchdown landing ripple (`anim-land-ring`, amber on capture), `prefers-reduced-motion` coverage, and board-flip snap guard so flipping orientation never launches all 32 pieces across the board.
   - Verified: `detect.mjs` `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static build `2.1s`.
+- **Chess.com-Informed UI/UX Upgrade Pass (`MoveBadge.tsx`, `botDialogue.ts`, `ChessBoard.tsx`, `VyuhaApp.tsx`, `review.ts`, `sounds.ts`, `preferences.ts`, `SettingsPopover.tsx`):**
+  - Researched Chess.com vs Lichess UI/UX patterns (zero third-party assets/copy) and implemented Vyuha's own distraction-free version combining Chess.com's tactile feedback with Lichess's clean zero-clutter workspace:
+  - **Board-corner review badges (`MoveBadge.tsx`, `ChessBoard.tsx`, `review.ts`):** added `great`, `best`, `excellent`, `good`, `book`, `forced`, `inaccuracy`, `mistake`, and `blunder` classifications, square-tint highlights, animated corner badges on `lastMove.to`, and inline mini badges inside `Moves`.
+  - **Guided Coach Review (`VyuhaApp.tsx`, `review.ts`):** added a Coach Verdict Card at the top of `Review` with plain-English `describeReviewedPly` feedback, a one-click **`Explain Why?`** button wired directly to Vyuha's Rust WASM `explain_move` tactical trace for *that reviewed ply*, **`Next moment →`** jump navigation, and a full White vs Black move-quality breakdown table.
+  - **Bot Banter Speech Bubble (`botDialogue.ts`, `VyuhaApp.tsx`):** tier-specific contextual dialogue (`beginner` / `club` / `sharp` / `master`) reacting to openings, big captures, checks, castling, promotions, and game outcomes; dismissible and toggleable in Settings.
+  - **Single-Move Premoves (`ChessBoard.tsx`, `VyuhaApp.tsx`):** geometric premove validation while the bot thinks, soft rose square highlights, Escape/right-click cancel, automatic legality-checked execution after the bot's glide lands, and toggle in Settings.
+  - **L-Shaped Knight Arrows, Drag Ring & Acoustic Wood SFX (`ChessBoard.tsx`, `sounds.ts`):** Chess.com-style rounded 90-degree L-shaped knight arrows with modifier colors (`Shift` emerald, `Alt` sky, `Ctrl/Meta` red), inner hover ring while dragging, and filtered-noise wooden *tok/clack* synthesis via Web Audio API.
+  - **Focus / Zen Mode (`VyuhaApp.tsx`):** header toggle + `Z` shortcut expanding the hero board calmly without chrome clutter.
+  - Verified: `detect.mjs` `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static build `2.1s`.
 
 ## Optional Next Actions (Post-v1)
 - Run 10–20M pilot datagen (`vyuha datagen`) → train NNUE with `tools/train/` (`bullet --features metal`) → embed `nnue.bin` → verify SPRT `>= +100 Elo`.

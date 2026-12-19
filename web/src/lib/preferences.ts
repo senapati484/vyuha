@@ -54,6 +54,8 @@ export interface UiPreferences {
   animMode: AnimMode;
   showCoords: boolean;
   soundOn: boolean;
+  botBanter: boolean;
+  premoves: boolean;
   dark: boolean;
 }
 
@@ -62,6 +64,8 @@ export const DEFAULT_PREFS: UiPreferences = {
   animMode: "normal",
   showCoords: true,
   soundOn: true,
+  botBanter: true,
+  premoves: true,
   dark: true,
 };
 
@@ -78,6 +82,8 @@ export function loadPreferences(): UiPreferences {
       animMode: parsed.animMode === "snappy" || parsed.animMode === "off" || parsed.animMode === "normal" ? parsed.animMode : DEFAULT_PREFS.animMode,
       showCoords: typeof parsed.showCoords === "boolean" ? parsed.showCoords : DEFAULT_PREFS.showCoords,
       soundOn: typeof parsed.soundOn === "boolean" ? parsed.soundOn : DEFAULT_PREFS.soundOn,
+      botBanter: typeof parsed.botBanter === "boolean" ? parsed.botBanter : DEFAULT_PREFS.botBanter,
+      premoves: typeof parsed.premoves === "boolean" ? parsed.premoves : DEFAULT_PREFS.premoves,
       dark: typeof parsed.dark === "boolean" ? parsed.dark : DEFAULT_PREFS.dark,
     };
   } catch {
