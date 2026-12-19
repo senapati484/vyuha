@@ -97,6 +97,28 @@ export class VyuhaEngine {
         wasm.vyuhaengine_new_game(this.__wbg_ptr);
     }
     /**
+     * Runs a strength-limited move selection using MultiPV + Gaussian noise + softmax sampling.
+     * @param {number} max_depth
+     * @param {bigint} max_nodes
+     * @param {number} noise_cp
+     * @param {number} multipv
+     * @param {number} temp_cp
+     * @param {bigint} seed
+     * @returns {string}
+     */
+    search_limited(max_depth, max_nodes, noise_cp, multipv, temp_cp, seed) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.vyuhaengine_search_limited(this.__wbg_ptr, max_depth, max_nodes, noise_cp, multipv, temp_cp, seed);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * Runs a single search slice up to `depth` and optional `max_nodes` (`0` = unlimited).
      * Returns JSON with `bestMove`, `score`, `mate`, `depth`, `seldepth`, `nodes`, `hashfull`, `pv`.
      * @param {number} depth

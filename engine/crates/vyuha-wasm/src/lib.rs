@@ -5,7 +5,10 @@
 //! instant cancellation between depths when the user presses Stop, Resign, or Takeback.
 
 use vyuha_core::{Board, Move, MoveList};
-use vyuha_search::{evaluate_breakdown, score_to_mate_moves, SearchLimits, Searcher};
+use vyuha_search::{
+    evaluate_breakdown, score_to_mate_moves, search_with_strength, SearchLimits, Searcher,
+    StrengthKnobs,
+};
 use wasm_bindgen::prelude::*;
 
 pub const CRATE_NAME: &str = "vyuha-wasm";
@@ -138,6 +141,54 @@ impl VyuhaEngine {
             ..SearchLimits::default()
         };
         let res = self.searcher.search(&mut self.board, &limits);
+        let mate_json = match score_to_mate_moves(res.score) {
+            Some(m) => m.to_string(),
+            None => "null".to_string(),
+        };
+        let pv_json = res
+            .pv
+            .iter()
+            .map(|m| format!("\"{}\"", m.to_uci()))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "{{\"bestMove\":\"{}\",\"score\":{},\"mate\":{},\"depth\":{},\"seldepth\":{},\"nodes\":{},\"hashfull\":{},\"pv\":[{}]}}",
+            res.best_move.to_uci(),
+            res.score,
+            mate_json,
+            res.depth,
+            res.seldepth,
+            res.nodes,
+            res.hashfull,
+            pv_json
+        )
+    }
+
+    /// Runs a strength-limited move selection using MultiPV + Gaussian noise + softmax sampling.
+    pub fn search_limited(
+        &mut self,
+        max_depth: u8,
+        max_nodes: u64,
+        noise_cp: u32,
+        multipv: usize,
+        temp_cp: u32,
+        seed: u64,
+    ) -> String {
+        let knobs = StrengthKnobs {
+            max_depth,
+            max_nodes,
+            eval_noise_cp: noise_cp,
+            multipv_count: multipv.max(1),
+            softmax_temp_cp: temp_cp,
+            book_max_ply: 0,
+            rng_seed: seed,
+        };
+        let limits = SearchLimits {
+            max_depth: if max_depth > 0 { Some(max_depth) } else { None },
+            max_nodes: if max_nodes > 0 { Some(max_nodes) } else { None },
+            ..SearchLimits::default()
+        };
+        let res = search_with_strength(&mut self.searcher, &mut self.board, &limits, &knobs);
         let mate_json = match score_to_mate_moves(res.score) {
             Some(m) => m.to_string(),
             None => "null".to_string(),

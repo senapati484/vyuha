@@ -6,6 +6,7 @@ pub mod ordering;
 pub mod score;
 pub mod search;
 pub mod see;
+pub mod strength;
 pub mod time;
 pub mod tt;
 
@@ -14,6 +15,7 @@ pub use eval::{evaluate, evaluate_breakdown, EvalBreakdown, Score};
 pub use score::{eval_material, is_mate_score, mate_in, mated_in, piece_value, score_to_mate_moves, MATE_SCORE};
 pub use search::{SearchInfo, SearchLimits, SearchResult, Searcher};
 pub use see::{is_hanging_piece, see, see_ge};
+pub use strength::{sample_candidate, score_root_candidates, search_with_strength, RootCandidate, StrengthKnobs};
 pub use tt::{Bound, TTEntry, TTProbe, TranspositionTable};
 
 /// Crate identity retained from workspace scaffold.

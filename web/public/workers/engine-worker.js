@@ -1,16 +1,11 @@
-// Single-threaded ES Module Web Worker driving Vyuha WASM via chunked iterative deepening.
-// Uses setTimeout(0) between depth steps so `stop` cancels immediately without SharedArrayBuffer.
+// Single-threaded ES Module Web Worker driving Vyuha WASM via chunked iterative deepening
+// or strength-limited MultiPV softmax sampling (for lower-Elo bots).
 
 import initWasm, { VyuhaEngine } from "/wasm/vyuha_wasm.js";
 
 let engine = null;
 let activeReqId = 0;
 let cancelRequested = false;
-let currentStrength = {
-  maxDepth: 8,
-  maxNodes: 60000,
-  thinkMs: 700,
-};
 
 self.onmessage = async (event) => {
   const msg = event.data;
@@ -45,11 +40,6 @@ self.onmessage = async (event) => {
       return;
     }
 
-    if (msg.type === "setStrength") {
-      currentStrength = msg.strength;
-      return;
-    }
-
     if (msg.type === "stop") {
       cancelRequested = true;
       const stoppedId = activeReqId;
@@ -64,11 +54,58 @@ self.onmessage = async (event) => {
       activeReqId = reqId;
       engine.set_position(msg.fen, JSON.stringify(msg.moves || []));
 
-      const maxDepth = msg.maxDepth || currentStrength.maxDepth;
-      const maxNodes = msg.maxNodes ?? currentStrength.maxNodes;
-      const thinkMs = msg.thinkMs || currentStrength.thinkMs;
+      const maxDepth = msg.maxDepth || 0;
+      const maxNodes = msg.maxNodes || 0;
+      const thinkMs = msg.thinkMs || 700;
+      const noiseCp = msg.noiseCp || 0;
+      const multipv = msg.multipv || 1;
+      const tempCp = msg.tempCp || 0;
       const startTime = performance.now();
 
+      // Use MultiPV + noise + softmax weakening for human-scaled lower-Elo bots.
+      if (multipv > 1 || noiseCp > 0 || tempCp > 0) {
+        setTimeout(() => {
+          if (cancelRequested || activeReqId !== reqId) return;
+          const seed = BigInt(Math.floor(Math.random() * 1e12) + Date.now());
+          const raw = engine.search_limited(
+            maxDepth || 2,
+            BigInt(maxNodes || 0),
+            noiseCp,
+            multipv,
+            tempCp,
+            seed
+          );
+          const res = JSON.parse(raw);
+          const elapsedMs = Math.max(1, performance.now() - startTime);
+          self.postMessage({
+            type: "info",
+            reqId,
+            depth: res.depth,
+            seldepth: res.seldepth,
+            score: res.score,
+            mate: res.mate,
+            nodes: res.nodes,
+            nps: Math.round((res.nodes * 1000) / elapsedMs),
+            hashfull: res.hashfull,
+            pv: res.pv,
+            bestMove: res.bestMove,
+          });
+          self.postMessage({
+            type: "bestmove",
+            reqId,
+            bestMove: res.bestMove,
+            score: res.score,
+            mate: res.mate,
+            depth: res.depth,
+            nodes: res.nodes,
+            pv: res.pv,
+          });
+        }, 0);
+        return;
+      }
+
+      // Full-strength or node/depth-capped chunked iterative deepening.
+      const depthCap = maxDepth > 0 ? maxDepth : 64;
       let depth = 1;
       let lastResult = null;
 
@@ -99,7 +136,7 @@ self.onmessage = async (event) => {
         const hitMate = res.mate !== null;
         const hitNodes = maxNodes > 0 && res.nodes >= maxNodes;
         const hitTime = thinkMs > 0 && elapsedMs >= thinkMs;
-        const hitDepth = depth >= maxDepth;
+        const hitDepth = depth >= depthCap;
 
         if (hitMate || hitNodes || hitTime || hitDepth || !res.bestMove || res.bestMove === "0000") {
           self.postMessage({

@@ -23,8 +23,8 @@ import {
 import { Arrow, ChessBoard } from "./ChessBoard";
 import { ChessPiece, PieceCode } from "./pieces";
 import {
+  LADDER_BOTS,
   SearchInfoMsg,
-  STARTER_BOTS,
   StrengthConfig,
   WorkerResponse,
 } from "@/engine/protocol";
@@ -120,7 +120,7 @@ export function VyuhaApp() {
 
   const [playerColor, setPlayerColor] = useState<"w" | "b">("w");
   const [orientation, setOrientation] = useState<"w" | "b">("w");
-  const [bot, setBot] = useState<StrengthConfig>(STARTER_BOTS[1]);
+  const [bot, setBot] = useState<StrengthConfig>(() => LADDER_BOTS.find((b) => b.id === "ananya") ?? LADDER_BOTS[7] ?? LADDER_BOTS[0]);
   const [tc, setTc] = useState<TimeControl>(TIME_CONTROLS[4]);
 
   const [startFen, setStartFen] = useState<string>("startpos");
@@ -138,7 +138,7 @@ export function VyuhaApp() {
 
   const [showNewGame, setShowNewGame] = useState(false);
   const [modalColor, setModalColor] = useState<"w" | "b" | "random">("w");
-  const [modalBot, setModalBot] = useState<StrengthConfig>(STARTER_BOTS[1]);
+  const [modalBot, setModalBot] = useState<StrengthConfig>(() => LADDER_BOTS.find((b) => b.id === "ananya") ?? LADDER_BOTS[0]);
   const [modalTc, setModalTc] = useState<TimeControl>(TIME_CONTROLS[4]);
 
   const [pgnInput, setPgnInput] = useState("");
@@ -303,6 +303,9 @@ export function VyuhaApp() {
       maxDepth: bot.maxDepth,
       maxNodes: bot.maxNodes,
       thinkMs: bot.thinkMs,
+      noiseCp: bot.noiseCp,
+      multipv: bot.multipv,
+      tempCp: bot.tempCp,
     });
   }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot]);
 
@@ -483,17 +486,14 @@ export function VyuhaApp() {
       <div className="flex items-center justify-between rounded-lg bg-white/80 px-3 py-2 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900/90 dark:ring-slate-800">
         <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-sm font-bold ${
-              isBot
-                ? "bg-emerald-600 text-white"
-                : "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100"
-            }`}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-xs font-bold text-white"
+            style={{ backgroundColor: isBot ? bot.accent : "#475569" }}
           >
-            {isBot ? "व्य" : "Y"}
+            {isBot ? bot.avatar : "Y"}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
-              <span className="truncate">{isBot ? `Vyuha ${bot.label}` : "You"}</span>
+              <span className="truncate">{isBot ? bot.name : "You"}</span>
               {isBot && (
                 <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                   {bot.elo}
@@ -831,10 +831,10 @@ export function VyuhaApp() {
         {/* New Game Modal */}
         {showNewGame && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl dark:bg-slate-900">
+            <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl bg-white p-5 shadow-2xl dark:bg-slate-900">
               <h2 className="text-lg font-bold">New Game</h2>
 
-              <div className="mt-4">
+              <div className="mt-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Color</p>
                 <div className="mt-1.5 grid grid-cols-3 gap-2">
                   {(["w", "random", "b"] as const).map((c) => (
@@ -842,7 +842,7 @@ export function VyuhaApp() {
                       key={c}
                       type="button"
                       onClick={() => setModalColor(c)}
-                      className={`rounded-lg py-2 text-sm font-medium ring-1 ${
+                      className={`rounded-lg py-1.5 text-sm font-medium ring-1 ${
                         modalColor === c
                           ? "bg-emerald-600 text-white ring-emerald-600"
                           : "ring-slate-200 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800"
@@ -854,7 +854,7 @@ export function VyuhaApp() {
                 </div>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Time Control</p>
                 <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                   {TIME_CONTROLS.map((preset) => (
@@ -874,30 +874,48 @@ export function VyuhaApp() {
                 </div>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-3 flex min-h-0 flex-1 flex-col">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Opponent (Starter Ladder — 16 bots in Phase 6)
+                  Choose Bot ({LADDER_BOTS.length} calibrated personalities)
                 </p>
-                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                  {STARTER_BOTS.map((b) => (
+                <div className="mt-1.5 grid max-h-64 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {LADDER_BOTS.map((b) => (
                     <button
-                      key={b.label}
+                      key={b.id}
                       type="button"
                       onClick={() => setModalBot(b)}
-                      className={`rounded-lg px-2.5 py-2 text-left text-xs font-medium ring-1 ${
-                        modalBot.label === b.label
-                          ? "bg-emerald-600 text-white ring-emerald-600"
-                          : "ring-slate-200 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800"
+                      className={`flex items-start gap-2.5 rounded-lg p-2 text-left text-xs ring-1 transition ${
+                        modalBot.id === b.id
+                          ? "bg-emerald-50 ring-2 ring-emerald-600 dark:bg-emerald-950/60"
+                          : "ring-slate-200 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800/70"
                       }`}
                     >
-                      <div className="font-semibold">{b.label}</div>
-                      <div className="opacity-75">{b.elo} Elo</div>
+                      <span
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-xs font-bold text-white"
+                        style={{ backgroundColor: b.accent }}
+                      >
+                        {b.avatar}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-1 font-semibold">
+                          <span className="truncate">{b.name}</span>
+                          <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] dark:bg-slate-800">
+                            {b.elo}
+                          </span>
+                        </span>
+                        <span className="block text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                          {b.style}
+                        </span>
+                        <span className="mt-0.5 block line-clamp-2 text-[10px] opacity-70">
+                          {b.description}
+                        </span>
+                      </span>
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="mt-5 flex gap-2">
+              <div className="mt-4 flex gap-2">
                 <button
                   type="button"
                   onClick={() => setShowNewGame(false)}
@@ -910,7 +928,7 @@ export function VyuhaApp() {
                   onClick={() => startNewGame(modalColor, modalBot, modalTc)}
                   className="flex-1 rounded-lg bg-emerald-600 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
                 >
-                  Play
+                  Play {modalBot.name}
                 </button>
               </div>
             </div>

@@ -22,6 +22,10 @@ export class VyuhaEngine {
     constructor(hash_mb: number);
     new_game(): void;
     /**
+     * Runs a strength-limited move selection using MultiPV + Gaussian noise + softmax sampling.
+     */
+    search_limited(max_depth: number, max_nodes: bigint, noise_cp: number, multipv: number, temp_cp: number, seed: bigint): string;
+    /**
      * Runs a single search slice up to `depth` and optional `max_nodes` (`0` = unlimited).
      * Returns JSON with `bestMove`, `score`, `mate`, `depth`, `seldepth`, `nodes`, `hashfull`, `pv`.
      */
@@ -47,6 +51,7 @@ export interface InitOutput {
     readonly vyuhaengine_legal_moves_json: (a: number) => [number, number];
     readonly vyuhaengine_new: (a: number) => number;
     readonly vyuhaengine_new_game: (a: number) => void;
+    readonly vyuhaengine_search_limited: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: bigint) => [number, number];
     readonly vyuhaengine_search_step: (a: number, b: number, c: bigint) => [number, number];
     readonly vyuhaengine_set_position: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly vyuhaengine_side_to_move: (a: number) => [number, number];

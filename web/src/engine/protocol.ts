@@ -1,19 +1,31 @@
 // Typed message contract between the main UI thread and `public/workers/engine-worker.js`.
+import ladderData from "@/data/ladder.json";
 
-export interface StrengthConfig {
-  label: string;
+export interface BotProfile {
+  id: string;
+  name: string;
+  avatar: string;
+  accent: string;
   elo: number;
+  measuredElo: number;
+  calibrationSource: "stockfish_uci_elo" | "internal_anchor" | string;
+  opponent?: string;
+  record?: string;
+  score?: number;
+  style: string;
+  description: string;
   maxDepth: number;
   maxNodes: number; // 0 = unlimited
+  noiseCp: number;
+  multipv: number;
+  tempCp: number;
   thinkMs: number;
+  bookPly: number;
 }
 
-export const STARTER_BOTS: StrengthConfig[] = [
-  { label: "Novice", elo: 800, maxDepth: 2, maxNodes: 600, thinkMs: 250 },
-  { label: "Club", elo: 1400, maxDepth: 5, maxNodes: 8000, thinkMs: 450 },
-  { label: "Tactician", elo: 1900, maxDepth: 8, maxNodes: 60000, thinkMs: 700 },
-  { label: "Vyuha Prime", elo: 2400, maxDepth: 12, maxNodes: 350000, thinkMs: 1200 },
-];
+export const LADDER_BOTS: BotProfile[] = ladderData.bots as BotProfile[];
+
+export type StrengthConfig = BotProfile;
 
 export interface SearchInfoMsg {
   type: "info";
@@ -60,5 +72,8 @@ export type WorkerCommand =
       maxDepth: number;
       maxNodes: number;
       thinkMs: number;
+      noiseCp?: number;
+      multipv?: number;
+      tempCp?: number;
     }
   | { type: "stop" };

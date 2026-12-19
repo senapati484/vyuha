@@ -6,7 +6,10 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use vyuha_core::{Board, Move};
-use vyuha_search::{run_bench, score_to_mate_moves, SearchInfo, SearchLimits, Searcher};
+use vyuha_search::{
+    run_bench, score_to_mate_moves, search_with_strength, SearchInfo, SearchLimits, Searcher,
+    StrengthKnobs,
+};
 
 pub const ENGINE_NAME: &str = "Vyuha";
 pub const ENGINE_AUTHOR: &str = "Sayan Senapati";
@@ -20,6 +23,7 @@ pub struct UciOptions {
     pub multi_pv: usize,
     pub limit_strength: bool,
     pub uci_elo: u16,
+    pub custom_knobs: Option<StrengthKnobs>,
 }
 
 impl Default for UciOptions {
@@ -31,7 +35,17 @@ impl Default for UciOptions {
             multi_pv: 1,
             limit_strength: false,
             uci_elo: 1500,
+            custom_knobs: None,
         }
+    }
+}
+
+impl UciOptions {
+    pub fn effective_knobs(&self) -> Option<StrengthKnobs> {
+        if !self.limit_strength {
+            return None;
+        }
+        Some(self.custom_knobs.unwrap_or_else(|| StrengthKnobs::from_elo(self.uci_elo)))
     }
 }
 
@@ -206,6 +220,47 @@ pub fn apply_option(options: &mut UciOptions, searcher: &mut Searcher, line: &st
         "uci_elo" => {
             if let Ok(elo) = value.parse::<u16>() {
                 options.uci_elo = elo.clamp(250, 3200);
+                options.custom_knobs = None;
+            }
+        }
+        "skilldepth" => {
+            if let Ok(d) = value.parse::<u8>() {
+                let mut k = options.custom_knobs.unwrap_or_else(|| StrengthKnobs::from_elo(options.uci_elo));
+                k.max_depth = d;
+                options.custom_knobs = Some(k);
+                options.limit_strength = true;
+            }
+        }
+        "skillnodes" => {
+            if let Ok(n) = value.parse::<u64>() {
+                let mut k = options.custom_knobs.unwrap_or_else(|| StrengthKnobs::from_elo(options.uci_elo));
+                k.max_nodes = n;
+                options.custom_knobs = Some(k);
+                options.limit_strength = true;
+            }
+        }
+        "skillnoise" => {
+            if let Ok(cp) = value.parse::<u32>() {
+                let mut k = options.custom_knobs.unwrap_or_else(|| StrengthKnobs::from_elo(options.uci_elo));
+                k.eval_noise_cp = cp;
+                options.custom_knobs = Some(k);
+                options.limit_strength = true;
+            }
+        }
+        "skillmultipv" => {
+            if let Ok(m) = value.parse::<usize>() {
+                let mut k = options.custom_knobs.unwrap_or_else(|| StrengthKnobs::from_elo(options.uci_elo));
+                k.multipv_count = m.clamp(1, 20);
+                options.custom_knobs = Some(k);
+                options.limit_strength = true;
+            }
+        }
+        "skilltemp" => {
+            if let Ok(t) = value.parse::<u32>() {
+                let mut k = options.custom_knobs.unwrap_or_else(|| StrengthKnobs::from_elo(options.uci_elo));
+                k.softmax_temp_cp = t;
+                options.custom_knobs = Some(k);
+                options.limit_strength = true;
             }
         }
         _ => {}
@@ -221,6 +276,11 @@ pub fn print_uci_id<W: Write>(out: &mut W) -> io::Result<()> {
     writeln!(out, "option name MultiPV type spin default 1 min 1 max 10")?;
     writeln!(out, "option name UCI_LimitStrength type check default false")?;
     writeln!(out, "option name UCI_Elo type spin default 1500 min 250 max 3200")?;
+    writeln!(out, "option name SkillDepth type spin default 0 min 0 max 64")?;
+    writeln!(out, "option name SkillNodes type spin default 0 min 0 max 10000000")?;
+    writeln!(out, "option name SkillNoise type spin default 0 min 0 max 1000")?;
+    writeln!(out, "option name SkillMultiPV type spin default 1 min 1 max 20")?;
+    writeln!(out, "option name SkillTemp type spin default 0 min 0 max 1000")?;
     writeln!(out, "uciok")?;
     out.flush()
 }
@@ -289,6 +349,7 @@ pub fn run_uci_loop() {
             "go" => {
                 stop_worker(&stop_flag, &mut worker, &mut searcher);
                 let limits = parse_go(line, options.move_overhead_ms);
+                let knobs = options.effective_knobs();
                 let mut b_clone = board.clone();
                 let mut s = searcher.take().expect("searcher available");
                 stop_flag = Arc::new(AtomicBool::new(false));
@@ -296,11 +357,32 @@ pub fn run_uci_loop() {
                 s.set_stop_flag(flag_clone);
 
                 worker = Some(thread::spawn(move || {
-                    let res = s.search_with_info(&mut b_clone, &limits, |info| {
-                        let line = format_info(info);
+                    let res = if let Some(k) = knobs {
+                        let r = search_with_strength(&mut s, &mut b_clone, &limits, &k);
+                        let line = format_info(&SearchInfo {
+                            depth: r.depth,
+                            seldepth: r.seldepth,
+                            score: r.score,
+                            nodes: r.nodes,
+                            elapsed_ms: r.elapsed_ms,
+                            nps: if r.elapsed_ms == 0 {
+                                r.nodes
+                            } else {
+                                (r.nodes as u128 * 1000 / r.elapsed_ms as u128) as u64
+                            },
+                            hashfull: r.hashfull,
+                            pv: r.pv.clone(),
+                        });
                         let mut out = io::stdout().lock();
                         let _ = writeln!(out, "{line}").and_then(|_| out.flush());
-                    });
+                        r
+                    } else {
+                        s.search_with_info(&mut b_clone, &limits, |info| {
+                            let line = format_info(info);
+                            let mut out = io::stdout().lock();
+                            let _ = writeln!(out, "{line}").and_then(|_| out.flush());
+                        })
+                    };
                     let mut out = io::stdout().lock();
                     let _ = writeln!(out, "bestmove {}", res.best_move.to_uci())
                         .and_then(|_| out.flush());
