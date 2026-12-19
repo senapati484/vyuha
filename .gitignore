@@ -35,3 +35,6 @@ tools/results/
 .env
 .env.*
 !.env.example
+
+# fastchess auto-generated recovery config
+/config.json
