@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Chess } from "chess.js";
 import {
+  Bell,
   ChevronDown,
   ChevronFirst,
   ChevronLast,
@@ -20,16 +21,23 @@ import {
   Swords,
   Undo2,
   Upload,
+  Users,
+  X,
 } from "lucide-react";
 import { Arrow, ChessBoard, Premove } from "./ChessBoard";
 import { AuthButton } from "./AuthButton";
+import { CharacterAvatar } from "./CharacterAvatar";
+import { ChooseCoachModal } from "./ChooseCoachModal";
 import { CustomizeModal } from "./CustomizeModal";
+import { DmPeer } from "./MessagesPopover";
 import { MoveBadge, MOVE_BADGE_META } from "./MoveBadge";
-import { NavRail } from "./NavRail";
+import { NavRail, RailPopover } from "./NavRail";
 import { OnlineChatTab } from "./OnlineChatTab";
 import { OnlineLobbyModal } from "./OnlineLobbyModal";
+import { PlayBotsPanel } from "./PlayBotsPanel";
+import { PlayCoachPanel } from "./PlayCoachPanel";
 import { PlayHubCard } from "./PlayHubCard";
-import { ProfileModal } from "./ProfileModal";
+import { ProfileView } from "./ProfileView";
 import { ChessPiece, PieceCode } from "./pieces";
 import { TracePanel } from "./TracePanel";
 import { AdaptiveChart } from "./AdaptiveChart";
@@ -37,6 +45,30 @@ import { EvalBar } from "./EvalBar";
 import { EvalChart } from "./EvalChart";
 import { NewGameModal, TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { SavedGameListItem, SavedGamesModal } from "./SavedGamesModal";
+import { COACH_LEVELS, CoachLevel, CoachProfile, VYUHA_COACHES } from "@/data/coaches";
+import { webSpeechProvider } from "@/lib/coachVoice";
+import {
+  fetchGameArchive,
+  loadLocalBotProgress,
+  recordBotMastery,
+  saveCachedReview,
+  saveDetailedGame,
+  saveLocalBotProgress,
+  deleteDetailedGame,
+} from "@/lib/historyService";
+import {
+  challengeFriend,
+  fetchPublicProfile,
+  saveCoachPrefs,
+  sendFriendRequest,
+  subscribeFriendRequests,
+  subscribeFriends,
+  subscribeInbox,
+  subscribeIncomingChallenges,
+  subscribeNotifications,
+  subscribePresenceMap,
+  subscribeSentRequests,
+} from "@/lib/socialService";
 import {
   LADDER_BOTS,
   ReasoningTrace,
@@ -74,14 +106,12 @@ import {
   acceptOnlineDraw,
   claimOnlineTimeout,
   declineOnlineDraw,
-  deleteCloudGame,
   ensureUserProfile,
   joinInviteByCode,
   listCloudGames,
   offerOnlineDraw,
   requestOrAcceptRematch,
   resignOnlineGame,
-  saveBotGameToCloud,
   sendChatMessage,
   settleMyOnlineGame,
   signInWithGoogle,
@@ -98,14 +128,47 @@ import {
   updatePresenceStatus,
 } from "@/lib/onlineService";
 import {
+  BotProgressEntry,
+  ChallengeEntry,
   ChatMessage,
+  CloudSavedGame,
+  DmInboxItem,
+  FriendEntry,
+  FriendRequestEntry,
+  NotificationItem,
   OnlineGame,
+  SentFriendRequestEntry,
   UserProfile,
+  categoryForTimeControl,
   tcKeyFor,
 } from "@/lib/onlineTypes";
 import { playSound } from "@/lib/sounds";
 
 type SidebarTab = "moves" | "why" | "review";
+type RightPanelMode = "hub" | "bots" | "coach" | "game";
+
+function coachToStrength(coach: CoachProfile, level: CoachLevel): StrengthConfig {
+  const lvl = COACH_LEVELS.find((l) => l.id === level) ?? COACH_LEVELS[1];
+  const knobs = knobsForAdaptiveElo(lvl.elo);
+  return {
+    id: `coach_${coach.id}_${level}`,
+    name: coach.name,
+    elo: lvl.elo,
+    measuredElo: lvl.elo,
+    calibrationSource: "internal_anchor",
+    style: coach.title,
+    description: coach.focus,
+    avatar: coach.name.slice(0, 1).toUpperCase(),
+    accent: coach.accent,
+    maxDepth: knobs.maxDepth,
+    maxNodes: knobs.maxNodes,
+    thinkMs: knobs.thinkMs,
+    noiseCp: knobs.noiseCp,
+    multipv: knobs.multipv,
+    tempCp: knobs.tempCp,
+    bookPly: lvl.elo >= 1200 ? 6 : 2,
+  };
+}
 
 const PIECE_VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const START_COUNTS: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
@@ -209,9 +272,35 @@ export function VyuhaApp() {
     getServerPreferencesSnapshot
   );
   const [showCustomize, setShowCustomize] = useState(false);
-  const [showProfile, setShowProfile] = useState(false);
+  const [mainView, setMainView] = useState<"board" | "profile">("board");
+  const [viewedProfile, setViewedProfile] = useState<UserProfile | null>(null);
+  const [localProfileGames, setLocalProfileGames] = useState<CloudSavedGame[]>([]);
+  const [rightMode, setRightMode] = useState<RightPanelMode>("hub");
+  const [railPopover, setRailPopover] = useState<RailPopover>(null);
+  const [dmPeer, setDmPeer] = useState<DmPeer | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [onlineLobbyTab, setOnlineLobbyTab] = useState<"quick" | "friend" | "leaders">("quick");
   const [zenMode, setZenMode] = useState(false);
+
+  // Voice Coach state
+  const [selectedCoach, setSelectedCoach] = useState<CoachProfile>(VYUHA_COACHES[0]);
+  const [coachLevel, setCoachLevel] = useState<CoachLevel>("balanced");
+  const [coachColor, setCoachColor] = useState<"w" | "b" | "random">("w");
+  const [coachVoiceEnabled, setCoachVoiceEnabled] = useState(true);
+  const [coachSpeaking, setCoachSpeaking] = useState(false);
+  const [coachModeActive, setCoachModeActive] = useState(false);
+  const [coachMessage, setCoachMessage] = useState<string>(VYUHA_COACHES[0].intro);
+  const [showChooseCoach, setShowChooseCoach] = useState(false);
+
+  // Social Hub state
+  const [friends, setFriends] = useState<FriendEntry[]>([]);
+  const [friendRequests, setFriendRequests] = useState<FriendRequestEntry[]>([]);
+  const [sentRequests, setSentRequests] = useState<SentFriendRequestEntry[]>([]);
+  const [inbox, setInbox] = useState<DmInboxItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [challenges, setChallenges] = useState<ChallengeEntry[]>([]);
+  const [presenceMap, setPresenceMap] = useState<Record<string, boolean>>({});
+  const [localBotProgress, setLocalBotProgress] = useState<Record<string, BotProgressEntry>>({});
   const [activeTab, setActiveTab] = useState<SidebarTab>("moves");
   const [hasUnreadTrace, setHasUnreadTrace] = useState(false);
   const [showPgnTools, setShowPgnTools] = useState(false);
@@ -286,6 +375,18 @@ export function VyuhaApp() {
     plies: PlyReview[];
   } | null>(null);
   const traceReqIdRef = useRef(0);
+  const tracePurposeRef = useRef<"why" | "coach">("why");
+  const assistsUsedRef = useRef<{ hints: number; undos: number }>({ hints: 0, undos: 0 });
+  const gameStartedAtRef = useRef<number>(0);
+  const activeSavedGameIdRef = useRef<string | null>(null);
+  const activeSavedOwnerUidRef = useRef<string | null>(null);
+  const coachModeActiveRef = useRef(false);
+  const coachVoiceEnabledRef = useRef(true);
+  const selectedCoachRef = useRef<CoachProfile>(VYUHA_COACHES[0]);
+  const coachLevelRef = useRef<CoachLevel>("balanced");
+  const coachPrefsHydratedRef = useRef<string | null>(null);
+  const botRef = useRef<StrengthConfig>(bot);
+  const playerColorRef = useRef<"w" | "b">(playerColor);
   const applyRef = useRef<((from: string, to: string, promotion?: string, isBot?: boolean) => boolean) | null>(null);
   const soundRef = useRef(prefs.soundOn);
   const animModeRef = useRef(prefs.animMode);
@@ -350,6 +451,46 @@ export function VyuhaApp() {
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
+  useEffect(() => {
+    coachModeActiveRef.current = coachModeActive;
+  }, [coachModeActive]);
+  useEffect(() => {
+    coachVoiceEnabledRef.current = coachVoiceEnabled;
+  }, [coachVoiceEnabled]);
+  useEffect(() => {
+    selectedCoachRef.current = selectedCoach;
+  }, [selectedCoach]);
+  useEffect(() => {
+    coachLevelRef.current = coachLevel;
+  }, [coachLevel]);
+  useEffect(() => {
+    botRef.current = bot;
+  }, [bot]);
+  useEffect(() => {
+    playerColorRef.current = playerColor;
+  }, [playerColor]);
+
+  // Hydrate guest bot mastery progress once on client mount.
+  useEffect(() => {
+    const loaded = loadLocalBotProgress();
+    if (Object.keys(loaded).length > 0) {
+      queueMicrotask(() => setLocalBotProgress(loaded));
+    }
+    gameStartedAtRef.current = Date.now();
+  }, []);
+
+  const speakCoach = useCallback(
+    (text: string, coachOverride?: CoachProfile, force = false) => {
+      const target = coachOverride ?? selectedCoachRef.current;
+      setCoachMessage(text);
+      if (!force && !coachVoiceEnabledRef.current) return;
+      webSpeechProvider.speak(text, target, {
+        onStart: () => setCoachSpeaking(true),
+        onEnd: () => setCoachSpeaking(false),
+      });
+    },
+    []
+  );
 
   const selectTab = useCallback((tab: SidebarTab) => {
     setActiveTab(tab);
@@ -445,11 +586,54 @@ export function VyuhaApp() {
       const op = lookupOpening(movesUci);
       const id = `${Date.now()}`;
       const openingStr = op ? `${op.eco} ${op.name}` : undefined;
+      const curProfile = profileRef.current;
+      const curTc = tcRef.current;
+      const isCoach = coachModeActiveRef.current;
+      const curCoach = selectedCoachRef.current;
+      const curCoachLvl = coachLevelRef.current;
+      const curBot = botRef.current;
+      const lower = resultText.toLowerCase();
+      const isDraw =
+        lower === "1/2-1/2" ||
+        lower.includes("draw") ||
+        lower.includes("stalemate") ||
+        lower.includes("insufficient") ||
+        lower.includes("repetition") ||
+        lower.includes("50-move");
+      const whiteWon = lower === "1-0" || lower.includes("white wins");
+      const score: 1 | 0.5 | 0 = isDraw
+        ? 0.5
+        : (whiteWon && playerColor === "w") || (!whiteWon && playerColor === "b")
+        ? 1
+        : 0;
+      const durationSec = Math.max(
+        1,
+        Math.round((Date.now() - (gameStartedAtRef.current || Date.now())) / 1000)
+      );
+      const assists = { ...assistsUsedRef.current };
+      const category = curTc.baseSec > 0 ? categoryForTimeControl(curTc.baseSec, curTc.incSec) : "unlimited";
+      const meSide = {
+        uid: curProfile?.uid,
+        name: curProfile?.displayName ?? "You",
+        handle: curProfile?.handle,
+        photoURL: curProfile?.photoURL ?? null,
+        rating: curProfile ? curProfile.ratings[category === "unlimited" ? "rapid" : category] : 1200,
+      };
+      const oppSide = {
+        name: isCoach ? `${curCoach.name} (Coach)` : curBot.name,
+        rating: curBot.elo,
+        isBot: true,
+        botId: curBot.id,
+      };
+
+      activeSavedGameIdRef.current = id;
+      activeSavedOwnerUidRef.current = curProfile?.uid ?? null;
+
       void saveGame({
         id,
         dateIso: new Date().toISOString(),
-        opponentName: bot.name,
-        opponentElo: bot.elo,
+        opponentName: isCoach ? `${curCoach.name} (Coach)` : curBot.name,
+        opponentElo: curBot.elo,
         playerColor,
         result: resultText,
         opening: openingStr,
@@ -458,25 +642,52 @@ export function VyuhaApp() {
         sanMoves: movesSan,
         startFen: fenStart,
       });
-      if (profileRef.current) {
-        void saveBotGameToCloud(profileRef.current.uid, {
+
+      if (curProfile) {
+        const summary: CloudSavedGame = {
           gameId: id,
-          kind: "bot",
-          opponentName: bot.name,
-          opponentRating: bot.elo,
+          kind: isCoach ? "coach" : "bot",
+          rated: false,
+          opponentName: isCoach ? `${curCoach.name} (Coach)` : curBot.name,
+          opponentRating: curBot.elo,
+          white: playerColor === "w" ? meSide : oppSide,
+          black: playerColor === "b" ? meSide : oppSide,
           playerColor,
+          score,
           result: resultText,
           opening: openingStr,
-          tcKey: tcKeyFor(tcRef.current.baseSec, tcRef.current.incSec),
+          openingEco: op?.eco,
+          openingName: op?.name,
+          tcKey: curTc.baseSec > 0 ? tcKeyFor(curTc.baseSec, curTc.incSec) : "∞",
+          category,
+          movesCount: Math.ceil(movesUci.length / 2),
           plyCount: movesUci.length,
+          durationSec,
+          coachId: isCoach ? curCoach.id : undefined,
+          coachLevel: isCoach ? curCoachLvl : undefined,
+          assistsUsed: assists,
           dateMs: Date.now(),
-          sanMoves: movesSan.join(" "),
-          uciMoves: movesUci.join(" "),
+        };
+        void saveDetailedGame(curProfile.uid, summary, {
           startFen: fenStart,
+          finalFen: replay.fen(),
+          pgn: replay.pgn(),
+          uciMoves: movesUci.join(" "),
+          sanMoves: movesSan.join(" "),
         });
       }
+
+      // Award 1–2 stars immediately on defeating a bot/coach (3 stars unlocked after >=80% Review).
+      if (score === 1 && !isCoach) {
+        const stars: 1 | 2 = assists.hints === 0 && assists.undos === 0 ? 2 : 1;
+        const updatedLocal = saveLocalBotProgress(curBot.id, stars);
+        setLocalBotProgress(updatedLocal);
+        if (curProfile) {
+          void recordBotMastery(curProfile.uid, curBot.id, stars);
+        }
+      }
     },
-    [bot.name, bot.elo, playerColor]
+    [playerColor]
   );
 
   const persistRef = useRef(persistFinishedGame);
@@ -554,20 +765,14 @@ export function VyuhaApp() {
             : "bot_won"
           : "draw";
         setBotSpeech(pickBotLine(bot.elo, endMoment, nextUci.length));
-        const op = lookupOpening(nextUci);
-        void saveGame({
-          id: `${Date.now()}`,
-          dateIso: new Date().toISOString(),
-          opponentName: bot.name,
-          opponentElo: bot.elo,
-          playerColor,
-          result: resultText,
-          opening: op ? `${op.eco} ${op.name}` : undefined,
-          pgn: c.pgn(),
-          uciMoves: nextUci,
-          sanMoves: nextSan,
-          startFen,
-        });
+        persistRef.current(resultText, nextUci, nextSan, startFen);
+        if (coachModeActiveRef.current) {
+          speakCoach(
+            endMoment === "player_won"
+              ? `Well played! ${resultText} Run Review to check your accuracy.`
+              : `Good game! ${resultText} Let's inspect the turning points together.`
+          );
+        }
         emitSound("gameover");
       } else if (c.inCheck()) {
         setAnnouncement(`${res.san}, check.`);
@@ -607,7 +812,7 @@ export function VyuhaApp() {
       }
       return true;
     },
-    [fens, uciMoves, sanMoves, tc, bot.name, bot.elo, playerColor, startFen]
+    [fens, uciMoves, sanMoves, tc, bot.elo, playerColor, startFen, speakCoach]
   );
 
   useEffect(() => {
@@ -647,6 +852,14 @@ export function VyuhaApp() {
           setTrace(msg.trace);
           setTraceLoading(false);
           if (activeTabRef.current !== "why") setHasUnreadTrace(true);
+          if (tracePurposeRef.current === "coach" && coachModeActiveRef.current) {
+            tracePurposeRef.current = "why";
+            const threatText = msg.trace.threats?.[0]?.description;
+            const spoken = threatText
+              ? `${msg.trace.summary} Watch out: ${threatText}`
+              : msg.trace.summary;
+            speakCoach(spoken);
+          }
         }
       } else if (msg.type === "stopped") {
         setThinking(false);
@@ -732,8 +945,38 @@ export function VyuhaApp() {
           } else {
             rs.active = false;
             setReviewProgress(null);
-            setReview(summarizeReview(rs.plies));
+            const summary = summarizeReview(rs.plies);
+            setReview(summary);
             flashToast("Game review ready");
+            if (activeSavedGameIdRef.current && activeSavedOwnerUidRef.current) {
+              void saveCachedReview(
+                activeSavedOwnerUidRef.current,
+                activeSavedGameIdRef.current,
+                summary
+              );
+            }
+            const curBot = botRef.current;
+            const myAcc =
+              playerColorRef.current === "w" ? summary.whiteAccuracy : summary.blackAccuracy;
+            const assists = assistsUsedRef.current;
+            if (
+              !coachModeActiveRef.current &&
+              assists.hints === 0 &&
+              assists.undos === 0 &&
+              myAcc >= 80 &&
+              activeSavedGameIdRef.current
+            ) {
+              const finalFen = fensRef.current[fensRef.current.length - 1];
+              const fc = finalFen ? new Chess(finalFen) : null;
+              const playerMatedBot =
+                Boolean(fc?.isCheckmate()) && fc?.turn() !== playerColorRef.current;
+              if (playerMatedBot) {
+                setLocalBotProgress(saveLocalBotProgress(curBot.id, 3, myAcc));
+                if (profileRef.current) {
+                  void recordBotMastery(profileRef.current.uid, curBot.id, 3, myAcc);
+                }
+              }
+            }
           }
           return;
         }
@@ -746,8 +989,13 @@ export function VyuhaApp() {
         }
 
         if (reqPurposeRef.current === "hint") {
-          setHintArrow({ from: bm.slice(0, 2), to: bm.slice(2, 4), color: "#10b981" });
+          const from = bm.slice(0, 2);
+          const to = bm.slice(2, 4);
+          setHintArrow({ from, to, color: "#10b981" });
           flashToast(`Hint: ${bm}`);
+          if (coachModeActiveRef.current) {
+            speakCoach(`Take a look at ${from} to ${to}.`);
+          }
         } else {
           const preMoves = [...uciMovesRef.current];
           const preFen = startFenRef.current;
@@ -812,7 +1060,7 @@ export function VyuhaApp() {
       worker.terminate();
       workerRef.current = null;
     };
-  }, [flashToast]);
+  }, [flashToast, speakCoach]);
 
   // Trigger bot move on bot's turn (bot mode only).
   useEffect(() => {
@@ -889,6 +1137,52 @@ export function VyuhaApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.uid, Boolean(onlineGameId)]);
 
+  // Real-time Social Hub subscriptions + one-time coachPrefs hydration.
+  const myUidForSocial = profile?.uid ?? null;
+  useEffect(() => {
+    if (!myUidForSocial) {
+      queueMicrotask(() => {
+        setFriends([]);
+        setFriendRequests([]);
+        setSentRequests([]);
+        setInbox([]);
+        setNotifications([]);
+        setChallenges([]);
+        setPresenceMap({});
+      });
+      coachPrefsHydratedRef.current = null;
+      return;
+    }
+    const unsubs = [
+      subscribeFriends(myUidForSocial, setFriends),
+      subscribeFriendRequests(myUidForSocial, setFriendRequests),
+      subscribeSentRequests(myUidForSocial, setSentRequests),
+      subscribeInbox(myUidForSocial, setInbox),
+      subscribeNotifications(myUidForSocial, setNotifications),
+      subscribeIncomingChallenges(myUidForSocial, setChallenges),
+      subscribePresenceMap(setPresenceMap),
+    ];
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [myUidForSocial]);
+
+  useEffect(() => {
+    if (!profile?.coachPrefs || coachPrefsHydratedRef.current === profile.uid) return;
+    coachPrefsHydratedRef.current = profile.uid;
+    const saved = VYUHA_COACHES.find((c) => c.id === profile.coachPrefs?.coachId);
+    queueMicrotask(() => {
+      if (saved) {
+        setSelectedCoach(saved);
+        setCoachMessage(saved.intro);
+      }
+      if (profile.coachPrefs?.level) setCoachLevel(profile.coachPrefs.level);
+      if (typeof profile.coachPrefs?.voiceEnabled === "boolean") {
+        setCoachVoiceEnabled(profile.coachPrefs.voiceEnabled);
+      }
+    });
+  }, [profile?.uid, profile?.coachPrefs]);
+
   const stopSearch = useCallback(() => {
     if (botDelayTimerRef.current !== null) {
       window.clearTimeout(botDelayTimerRef.current);
@@ -912,6 +1206,10 @@ export function VyuhaApp() {
       setShowOnlineLobby(false);
       setShowNewGame(false);
       setShowSaved(false);
+      setMainView("board");
+      setCoachModeActive(false);
+      setRightMode("game");
+      webSpeechProvider.stop();
       setOnlineGameId(gameId);
       setOnlineGame(null);
       setOnlineChat([]);
@@ -1144,9 +1442,11 @@ export function VyuhaApp() {
       colorChoice: "w" | "b" | "random",
       chosenBot: StrengthConfig,
       chosenTc: TimeControl,
-      enableAdaptive = false
+      enableAdaptive = false,
+      asCoach?: CoachProfile
     ) => {
       stopSearch();
+      webSpeechProvider.stop();
       if (onlineGameId) {
         setOnlineGameId(null);
         setOnlineGame(null);
@@ -1157,6 +1457,10 @@ export function VyuhaApp() {
         }
       }
       lastPlayerMoveAtRef.current = 0;
+      assistsUsedRef.current = { hints: 0, undos: 0 };
+      gameStartedAtRef.current = Date.now();
+      activeSavedGameIdRef.current = null;
+      activeSavedOwnerUidRef.current = null;
       const resolved: "w" | "b" = colorChoice === "random" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice;
       setPlayerColor(resolved);
       setOrientation(resolved);
@@ -1182,11 +1486,20 @@ export function VyuhaApp() {
       setReviewProgress(null);
       reviewStateRef.current = null;
       setActiveTab("moves");
-      setAdaptive(createAdaptiveState(enableAdaptive, chosenBot.elo));
+      setMainView("board");
+      setAdaptive(createAdaptiveState(enableAdaptive && !asCoach, chosenBot.elo));
       setShowNewGame(false);
+      if (asCoach) {
+        setCoachModeActive(true);
+        setRightMode("coach");
+        speakCoach(asCoach.intro, asCoach);
+      } else {
+        setCoachModeActive(false);
+        setRightMode("game");
+      }
       workerRef.current?.postMessage({ type: "newGame" });
     },
-    [stopSearch, onlineGameId]
+    [stopSearch, onlineGameId, speakCoach]
   );
 
   const handlePlayerMove = useCallback(
@@ -1211,13 +1524,30 @@ export function VyuhaApp() {
         );
         return true;
       }
-      return applyMoveToState(from, to, promotion, false);
+      const prevMoves = [...uciMoves];
+      const ok = applyMoveToState(from, to, promotion, false);
+      if (ok && coachModeActiveRef.current && workerRef.current) {
+        const playedUci = `${from}${to}${promotion ?? ""}`;
+        traceReqIdRef.current += 1;
+        tracePurposeRef.current = "coach";
+        setTraceLoading(true);
+        workerRef.current.postMessage({
+          type: "explain",
+          reqId: traceReqIdRef.current,
+          fen: startFen,
+          moves: prevMoves,
+          moveUci: playedUci,
+          depth: 2,
+        });
+      }
+      return ok;
     },
-    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState]
+    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState, uciMoves, startFen]
   );
 
   const handleTakeback = useCallback(() => {
     if (isOnlineFairPlayLock || uciMoves.length === 0) return;
+    assistsUsedRef.current.undos += 1;
     stopSearch();
     const popCount = chessNow.turn() === playerColor && uciMoves.length >= 2 ? 2 : 1;
     const nextLen = Math.max(0, uciMoves.length - popCount);
@@ -1229,11 +1559,15 @@ export function VyuhaApp() {
     setShowResultBanner(false);
     setHintArrow(null);
     setReview(null);
-  }, [isOnlineFairPlayLock, uciMoves, sanMoves, fens, chessNow, playerColor, stopSearch]);
+    if (coachModeActiveRef.current) {
+      speakCoach("Good habit — take another look and try a stronger move.");
+    }
+  }, [isOnlineFairPlayLock, uciMoves, sanMoves, fens, chessNow, playerColor, stopSearch, speakCoach]);
 
   const handleHint = useCallback(() => {
     if (isOnlineFairPlayLock) return;
     if (!engineReady || !isGameActive || chessNow.turn() !== playerColor || !workerRef.current) return;
+    assistsUsedRef.current.hints += 1;
     reqIdRef.current += 1;
     reqPurposeRef.current = "hint";
     setThinking(true);
@@ -1300,6 +1634,7 @@ export function VyuhaApp() {
             source: "cloud",
             kind: cg.kind,
             ratingDelta: cg.ratingDelta,
+            plyCount: cg.plyCount,
           });
         }
       }
@@ -1312,14 +1647,125 @@ export function VyuhaApp() {
     setShowSaved(true);
   };
 
-  const handleOpenProfile = async () => {
-    setSavedGames(await loadMergedGames());
-    setShowProfile(true);
-  };
+  const handleOpenProfile = useCallback(async (targetUid?: string) => {
+    const local = await listGames();
+    setLocalProfileGames(
+      local.map((g) => ({
+        gameId: g.id,
+        kind: "bot",
+        opponentName: g.opponentName,
+        opponentRating: g.opponentElo,
+        playerColor: g.playerColor,
+        result: g.result,
+        opening: g.opening,
+        plyCount: g.sanMoves.length,
+        movesCount: Math.ceil(g.sanMoves.length / 2),
+        dateMs: new Date(g.dateIso).getTime() || Date.now(),
+        sanMoves: g.sanMoves.join(" "),
+        uciMoves: g.uciMoves.join(" "),
+        startFen: g.startFen,
+      }))
+    );
+    if (targetUid && targetUid !== profileRef.current?.uid) {
+      const pub = await fetchPublicProfile(targetUid);
+      setViewedProfile(pub);
+    } else {
+      setViewedProfile(null);
+    }
+    setMainView("profile");
+  }, []);
 
-  const loadGameRecord = (g: SavedGameListItem, autoReview = false) => {
+  const handleChallengeFriend = useCallback(
+    async (friendUid: string) => {
+      if (!profileRef.current) {
+        flashToast("Sign in first to challenge friends");
+        return;
+      }
+      try {
+        const { gameId } = await challengeFriend(profileRef.current, friendUid, 300, 0);
+        enterOnlineGame(gameId);
+        flashToast("Challenge sent!");
+      } catch (err) {
+        flashToast(err instanceof Error ? err.message : "Could not send challenge");
+      }
+    },
+    [enterOnlineGame, flashToast]
+  );
+
+  const handleAcceptChallenge = useCallback(
+    async (inviteCode: string) => {
+      if (!profileRef.current) {
+        flashToast("Sign in first to accept challenges");
+        return;
+      }
+      try {
+        const gameId = await joinInviteByCode(profileRef.current, inviteCode);
+        enterOnlineGame(gameId);
+      } catch (err) {
+        flashToast(err instanceof Error ? err.message : "Challenge expired or unavailable");
+      }
+    },
+    [enterOnlineGame, flashToast]
+  );
+
+  const handleMessageFriend = useCallback((friend: FriendEntry) => {
+    setDmPeer({
+      uid: friend.uid,
+      displayName: friend.displayName,
+      handle: friend.handle,
+      photoURL: friend.photoURL,
+    });
+    setRailPopover("messages");
+  }, []);
+
+  const handleAddFriendByUid = useCallback(
+    async (targetUid: string) => {
+      if (!profileRef.current) return;
+      const target = await fetchPublicProfile(targetUid);
+      if (!target) return;
+      try {
+        await sendFriendRequest(profileRef.current, {
+          uid: target.uid,
+          displayName: target.displayName,
+          handle: target.handle,
+          photoURL: target.photoURL,
+          rapid: target.ratings.rapid,
+          blitz: target.ratings.blitz,
+          bullet: target.ratings.bullet,
+        });
+        flashToast(`Friend request sent to @${target.handle}`);
+      } catch (err) {
+        flashToast(err instanceof Error ? err.message : "Could not send friend request");
+      }
+    },
+    [flashToast]
+  );
+
+  const persistCoachPrefs = useCallback(
+    (nextCoach: CoachProfile, nextLevel: CoachLevel, nextVoice: boolean) => {
+      if (!profileRef.current) return;
+      void saveCoachPrefs(profileRef.current.uid, {
+        coachId: nextCoach.id,
+        level: nextLevel,
+        voiceEnabled: nextVoice,
+        speechRate: 1.0,
+      });
+    },
+    []
+  );
+
+  const loadGameRecord = (
+    g: SavedGameListItem,
+    autoReview = false,
+    cachedReview?: GameReviewSummary | null,
+    ownerUid?: string
+  ) => {
     try {
       stopSearch();
+      webSpeechProvider.stop();
+      setCoachModeActive(false);
+      setRightMode("game");
+      setMainView("board");
       setOnlineGameId(null);
       setOnlineGame(null);
       setOnlineRatingDelta(null);
@@ -1330,6 +1776,8 @@ export function VyuhaApp() {
         c.move(s);
         f.push(c.fen());
       }
+      activeSavedGameIdRef.current = g.id;
+      activeSavedOwnerUidRef.current = ownerUid ?? profileRef.current?.uid ?? null;
       setStartFen(g.startFen);
       setUciMoves(g.uciMoves);
       setSanMoves(g.sanMoves);
@@ -1342,44 +1790,101 @@ export function VyuhaApp() {
       setTrace(null);
       setTraceLoading(false);
       setHasUnreadTrace(false);
-      setReview(null);
       setShowSaved(false);
-      setShowProfile(false);
-      if (autoReview && engineReady && g.uciMoves.length > 0 && workerRef.current) {
+      if (cachedReview) {
+        setReview(cachedReview);
         setActiveTab("review");
-        reviewStateRef.current = {
-          active: true,
-          plyIdx: 0,
-          prevWhiteCp: 0,
-          prevMate: null,
-          prevBest: "",
-          plies: [],
-        };
-        setReviewProgress({ cur: 0, total: g.uciMoves.length });
-        reqIdRef.current += 1;
-        reqPurposeRef.current = "review";
-        workerRef.current.postMessage({
-          type: "go",
-          reqId: reqIdRef.current,
-          fen: g.startFen,
-          moves: [],
-          maxDepth: 5,
-          maxNodes: 6000,
-          thinkMs: 120,
-        });
+        flashToast("Loaded cached review");
       } else {
-        setActiveTab("moves");
+        setReview(null);
+        if (autoReview && engineReady && g.uciMoves.length > 0 && workerRef.current) {
+          setActiveTab("review");
+          reviewStateRef.current = {
+            active: true,
+            plyIdx: 0,
+            prevWhiteCp: 0,
+            prevMate: null,
+            prevBest: "",
+            plies: [],
+          };
+          setReviewProgress({ cur: 0, total: g.uciMoves.length });
+          reqIdRef.current += 1;
+          reqPurposeRef.current = "review";
+          workerRef.current.postMessage({
+            type: "go",
+            reqId: reqIdRef.current,
+            fen: g.startFen,
+            moves: [],
+            maxDepth: 5,
+            maxNodes: 6000,
+            thinkMs: 120,
+          });
+        } else {
+          setActiveTab("moves");
+        }
       }
     } catch {
       flashToast("Could not load saved game");
     }
   };
 
+  const handleReviewFromProfile = async (g: CloudSavedGame, ownerUid?: string) => {
+    const uid = ownerUid ?? profileRef.current?.uid;
+    let sanList = g.sanMoves ? g.sanMoves.split(" ").filter(Boolean) : [];
+    let uciList = g.uciMoves ? g.uciMoves.split(" ").filter(Boolean) : [];
+    let fenStart = g.startFen || "startpos";
+    let cachedReview: GameReviewSummary | null = null;
+
+    if (uid) {
+      const archive = await fetchGameArchive(uid, g.gameId);
+      if (archive) {
+        fenStart = archive.startFen || "startpos";
+        sanList = archive.sanMoves ? archive.sanMoves.split(" ").filter(Boolean) : sanList;
+        uciList = archive.uciMoves ? archive.uciMoves.split(" ").filter(Boolean) : uciList;
+        if (archive.review) cachedReview = archive.review;
+      }
+    }
+
+    if (sanList.length === 0) {
+      flashToast("Game moves unavailable");
+      return;
+    }
+
+    loadGameRecord(
+      {
+        id: g.gameId,
+        dateIso: new Date(g.dateMs).toISOString(),
+        opponentName: g.opponentName,
+        opponentElo: g.opponentRating,
+        playerColor: g.playerColor,
+        result: g.result,
+        opening: g.opening,
+        pgn: "",
+        uciMoves: uciList,
+        sanMoves: sanList,
+        startFen: fenStart,
+      },
+      true,
+      cachedReview,
+      uid
+    );
+  };
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (showNewGame || showSaved) return;
+      if (
+        mainView === "profile" ||
+        showNewGame ||
+        showSaved ||
+        showCustomize ||
+        showOnlineLobby ||
+        showChooseCoach ||
+        showShortcuts
+      ) {
+        return;
+      }
       if (e.key === "ArrowLeft") setViewPly((p) => Math.max(0, p - 1));
       else if (e.key === "ArrowRight") setViewPly((p) => Math.min(fens.length - 1, p + 1));
       else if (e.key === "Home") setViewPly(0);
@@ -1392,7 +1897,18 @@ export function VyuhaApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fens.length, showNewGame, showSaved, handleTakeback, handleHint]);
+  }, [
+    fens.length,
+    mainView,
+    showNewGame,
+    showSaved,
+    showCustomize,
+    showOnlineLobby,
+    showChooseCoach,
+    showShortcuts,
+    handleTakeback,
+    handleHint,
+  ]);
 
   const handleCopyPgn = async () => {
     const c = startFen === "startpos" ? new Chess() : new Chess(startFen);
@@ -1524,10 +2040,22 @@ export function VyuhaApp() {
                 className="h-8 w-8 rounded-xl object-cover shadow-sm ring-1 ring-white/15"
                 referrerPolicy="no-referrer"
               />
+            ) : isBot ? (
+              <CharacterAvatar
+                seed={coachModeActive ? selectedCoach.id : bot.id}
+                accent={coachModeActive ? selectedCoach.accent : bot.accent}
+                skin={coachModeActive ? selectedCoach.skin : undefined}
+                hair={coachModeActive ? selectedCoach.hair : undefined}
+                outfit={coachModeActive ? selectedCoach.outfit : undefined}
+                glasses={coachModeActive ? selectedCoach.glasses : undefined}
+                beard={coachModeActive ? selectedCoach.beard : undefined}
+                size="sm"
+                className={coachModeActive && coachSpeaking ? "ring-2 ring-emerald-400" : ""}
+              />
             ) : (
               <div
                 className="flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold tracking-tight text-white shadow-sm ring-1 ring-inset ring-white/15"
-                style={{ backgroundColor: isBot ? bot.accent : isOnlineOpponent ? "#0284c7" : "#475569" }}
+                style={{ backgroundColor: isOnlineOpponent ? "#0284c7" : "#475569" }}
               >
                 {avatarLetter}
               </div>
@@ -1620,7 +2148,38 @@ export function VyuhaApp() {
           dark={prefs.dark}
           profile={profile}
           onlineCount={onlineCount}
+          activeView={mainView}
+          activeGameId={onlineGameId}
+          onlineChat={onlineChat}
+          onSendGameChat={async (text) => {
+            if (onlineGame && profile) {
+              await sendChatMessage(onlineGame.id, profile, text);
+            }
+          }}
+          openPopover={railPopover}
+          onSetPopover={setRailPopover}
+          dmPeer={dmPeer}
+          onClearDmPeer={() => setDmPeer(null)}
+          friends={friends}
+          friendRequests={friendRequests}
+          sentRequests={sentRequests}
+          inbox={inbox}
+          notifications={notifications}
+          challenges={challenges}
+          presenceMap={presenceMap}
+          onSignIn={async () => {
+            const p = await signInWithGoogle();
+            setProfile(p);
+          }}
+          onSignOut={() => {
+            void signOutUser(profile?.uid).then(() => {
+              setProfile(null);
+              setMainView("board");
+            });
+          }}
           onPlayHub={() => {
+            setMainView("board");
+            setRightMode("hub");
             setActiveTab("moves");
             if (isOnlineMode && !isOnlineActive) {
               setOnlineGameId(null);
@@ -1628,21 +2187,34 @@ export function VyuhaApp() {
             }
           }}
           onOnline={() => {
+            setMainView("board");
             setOnlineLobbyTab("quick");
             setShowOnlineLobby(true);
           }}
           onBots={() => {
-            setModalColor(playerColor);
+            setMainView("board");
             setModalBot(bot);
+            setModalColor(playerColor);
             setModalTc(tc);
             setModalAdaptive(adaptive.enabled);
-            setShowNewGame(true);
+            setRightMode("bots");
+            setActiveTab("moves");
+          }}
+          onCoach={() => {
+            setMainView("board");
+            setRightMode("coach");
+            setActiveTab("moves");
           }}
           onHistory={() => void handleOpenSaved()}
           onProfile={() => void handleOpenProfile()}
+          onViewProfile={(uid) => void handleOpenProfile(uid)}
           onCustomize={() => setShowCustomize(true)}
           onToggleZen={() => setZenMode((z) => !z)}
           onToggleDark={() => updatePrefs({ dark: !prefs.dark })}
+          onShowShortcuts={() => setShowShortcuts(true)}
+          onChallengeFriend={(uid) => void handleChallengeFriend(uid)}
+          onMessageFriend={handleMessageFriend}
+          onAcceptChallenge={(code) => void handleAcceptChallenge(code)}
         />
 
         {/* Right Workspace Column */}
@@ -1686,6 +2258,28 @@ export function VyuhaApp() {
                 />
                 <button
                   type="button"
+                  onClick={() => setRailPopover(railPopover === "friends" ? null : "friends")}
+                  aria-label="Friends"
+                  className="btn-tactile relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                >
+                  <Users className="h-4 w-4" />
+                  {friendRequests.length > 0 && (
+                    <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRailPopover(railPopover === "notifications" ? null : "notifications")}
+                  aria-label="Notifications"
+                  className="btn-tactile relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                >
+                  <Bell className="h-4 w-4" />
+                  {notifications.some((n) => !n.read) || challenges.length > 0 ? (
+                    <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500" />
+                  ) : null}
+                </button>
+                <button
+                  type="button"
                   aria-label="Saved games"
                   onClick={() => void handleOpenSaved()}
                   className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
@@ -1719,6 +2313,30 @@ export function VyuhaApp() {
           </header>
 
           {/* Main Workspace */}
+          {mainView === "profile" ? (
+            <ProfileView
+              myProfile={profile}
+              viewedProfile={viewedProfile}
+              isOwnProfile={!viewedProfile || viewedProfile.uid === profile?.uid}
+              localGames={localProfileGames}
+              friends={friends}
+              presenceMap={presenceMap}
+              prefs={prefs}
+              localBotProgress={localBotProgress}
+              onBack={() => setMainView("board")}
+              onSignIn={async () => {
+                const p = await signInWithGoogle();
+                setProfile(p);
+              }}
+              onProfileUpdated={(next) => setProfile(next)}
+              onOpenCustomize={() => setShowCustomize(true)}
+              onReviewGame={(g, ownerUid) => void handleReviewFromProfile(g, ownerUid)}
+              onOpenFriendProfile={(uid) => void handleOpenProfile(uid)}
+              onAddFriend={(uid) => void handleAddFriendByUid(uid)}
+              onChallengeFriend={(uid) => void handleChallengeFriend(uid)}
+              onMessageFriend={handleMessageFriend}
+            />
+          ) : (
           <main
             className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-4 px-3 py-3 sm:px-5 lg:justify-center lg:gap-7 lg:py-6 ${
               zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_376px]"
@@ -2007,13 +2625,87 @@ export function VyuhaApp() {
                     ref={moveListScrollRef}
                     className="flex-1 overflow-y-auto rounded-xl border border-[var(--border-hairline)] p-1.5"
                   >
-                    {moveRows.length === 0 ? (
+                    {!isOnlineMode && rightMode === "bots" ? (
+                      <div className="flex h-full flex-col p-1">
+                        <PlayBotsPanel
+                          selectedBot={modalBot}
+                          color={modalColor}
+                          tc={modalTc}
+                          adaptive={modalAdaptive}
+                          pieceSet={prefs.pieceSet}
+                          botProgress={profile?.botProgress ?? localBotProgress}
+                          onBack={() => setRightMode("hub")}
+                          onSelectBot={setModalBot}
+                          onColor={setModalColor}
+                          onTc={setModalTc}
+                          onAdaptive={setModalAdaptive}
+                          onStart={() => startNewGame(modalColor, modalBot, modalTc, modalAdaptive)}
+                        />
+                      </div>
+                    ) : !isOnlineMode && rightMode === "coach" ? (
+                      <div className="flex h-full flex-col p-1">
+                        <PlayCoachPanel
+                          coach={selectedCoach}
+                          level={coachLevel}
+                          color={coachColor}
+                          voiceEnabled={coachVoiceEnabled}
+                          speaking={coachSpeaking}
+                          active={coachModeActive}
+                          message={coachMessage}
+                          pieceSet={prefs.pieceSet}
+                          canRetry={uciMoves.length > 0 && !isOnlineFairPlayLock}
+                          onBack={() => {
+                            webSpeechProvider.stop();
+                            setRightMode("hub");
+                          }}
+                          onOpenPicker={() => setShowChooseCoach(true)}
+                          onLevel={(lvl) => {
+                            setCoachLevel(lvl);
+                            persistCoachPrefs(selectedCoach, lvl, coachVoiceEnabled);
+                          }}
+                          onColor={setCoachColor}
+                          onToggleVoice={() => {
+                            const next = !coachVoiceEnabled;
+                            setCoachVoiceEnabled(next);
+                            if (!next) webSpeechProvider.stop();
+                            persistCoachPrefs(selectedCoach, coachLevel, next);
+                          }}
+                          onReplayVoice={() => speakCoach(coachMessage, selectedCoach, true)}
+                          onStart={() =>
+                            startNewGame(
+                              coachColor,
+                              coachToStrength(selectedCoach, coachLevel),
+                              TIME_CONTROLS[0],
+                              false,
+                              selectedCoach
+                            )
+                          }
+                          onHint={handleHint}
+                          onRetry={handleTakeback}
+                          onExplain={() => {
+                            if (!workerRef.current || uciMoves.length === 0) return;
+                            traceReqIdRef.current += 1;
+                            tracePurposeRef.current = "coach";
+                            setTraceLoading(true);
+                            workerRef.current.postMessage({
+                              type: "explain",
+                              reqId: traceReqIdRef.current,
+                              fen: startFen,
+                              moves: uciMoves.slice(0, -1),
+                              moveUci: uciMoves[uciMoves.length - 1],
+                              depth: 2,
+                            });
+                          }}
+                        />
+                      </div>
+                    ) : moveRows.length === 0 ? (
                       !isOnlineMode && !gameResult ? (
                         <div className="flex h-full flex-col p-1">
                           <PlayHubCard
                             activeBotName={bot.name}
                             activeBotElo={bot.elo}
                             onlineCount={onlineCount}
+                            coachName={selectedCoach.name}
                             onPlayOnline={() => {
                               setOnlineLobbyTab("quick");
                               setShowOnlineLobby(true);
@@ -2023,11 +2715,12 @@ export function VyuhaApp() {
                               setModalBot(bot);
                               setModalTc(tc);
                               setModalAdaptive(adaptive.enabled);
-                              setShowNewGame(true);
+                              setRightMode("bots");
                             }}
+                            onPlayCoach={() => setRightMode("coach")}
                             onPlayAdaptive={() => {
                               startNewGame(playerColor, bot, tc, true);
-                              flashToast(`Adaptive Coach started (${bot.elo} ±300)`);
+                              flashToast(`Adaptive Match started (${bot.elo} ±300)`);
                             }}
                             onPlayFriend={() => {
                               setOnlineLobbyTab("friend");
@@ -2524,6 +3217,7 @@ export function VyuhaApp() {
             )}
           </aside>
         </main>
+          )}
 
         {/* Mobile Bottom Thumb-Zone Dock */}
         <nav
@@ -2590,21 +3284,65 @@ export function VyuhaApp() {
           onClose={() => setShowCustomize(false)}
         />
 
-        <ProfileModal
-          open={showProfile}
-          profile={profile}
-          games={savedGames}
-          onClose={() => setShowProfile(false)}
-          onSignIn={async () => {
-            const p = await signInWithGoogle();
-            setProfile(p);
+        <ChooseCoachModal
+          open={showChooseCoach}
+          selectedId={selectedCoach.id}
+          voiceEnabled={coachVoiceEnabled}
+          onToggleVoice={() => {
+            const next = !coachVoiceEnabled;
+            setCoachVoiceEnabled(next);
+            if (!next) webSpeechProvider.stop();
+            persistCoachPrefs(selectedCoach, coachLevel, next);
           }}
-          onSignOut={async () => {
-            await signOutUser(profile?.uid);
-            setProfile(null);
+          onSelect={(coach) => {
+            setSelectedCoach(coach);
+            setCoachMessage(coach.intro);
+            persistCoachPrefs(coach, coachLevel, coachVoiceEnabled);
           }}
-          onReviewGame={(g) => loadGameRecord(g, true)}
+          onClose={() => setShowChooseCoach(false)}
         />
+
+        {showShortcuts && (
+          <div
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowShortcuts(false);
+            }}
+            className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Keyboard shortcuts"
+          >
+            <div className="anim-modal-in w-full max-w-xs space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 text-xs shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold">Keyboard Shortcuts</h2>
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={() => setShowShortcuts(false)}
+                  className="btn-tactile rounded-lg p-1 hover:bg-[var(--surface-subtle)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {[
+                  ["← / →", "Step moves"],
+                  ["Home / End", "Start / Latest"],
+                  ["H", "Hint"],
+                  ["U", "Undo / Takeback"],
+                  ["F", "Flip board"],
+                  ["Z", "Focus mode"],
+                  ["Esc", "Cancel premove / close"],
+                ].map(([k, desc]) => (
+                  <div key={k} className="flex items-center justify-between">
+                    <span className="text-slate-600 dark:text-slate-300">{desc}</span>
+                    <kbd className="kbd-chip">{k}</kbd>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         <NewGameModal
           open={showNewGame}
@@ -2624,11 +3362,34 @@ export function VyuhaApp() {
           open={showSaved}
           games={savedGames}
           onClose={() => setShowSaved(false)}
-          onLoad={(g) => loadGameRecord(g, false)}
+          onLoad={(g) => {
+            if (g.source === "cloud" && g.sanMoves.length === 0 && profileRef.current) {
+              const uid = profileRef.current.uid;
+              void fetchGameArchive(uid, g.id).then((archive) => {
+                if (archive) {
+                  loadGameRecord(
+                    {
+                      ...g,
+                      startFen: archive.startFen || "startpos",
+                      sanMoves: archive.sanMoves ? archive.sanMoves.split(" ").filter(Boolean) : [],
+                      uciMoves: archive.uciMoves ? archive.uciMoves.split(" ").filter(Boolean) : [],
+                    },
+                    false,
+                    archive.review ?? null,
+                    uid
+                  );
+                } else {
+                  flashToast("Archive not found for this game");
+                }
+              });
+            } else {
+              loadGameRecord(g, false);
+            }
+          }}
           onDelete={async (id) => {
             const target = savedGames.find((x) => x.id === id);
             if (target?.source === "cloud" && profileRef.current) {
-              await deleteCloudGame(profileRef.current.uid, id);
+              await deleteDetailedGame(profileRef.current.uid, id);
             } else {
               await deleteGame(id);
             }

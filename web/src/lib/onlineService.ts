@@ -19,6 +19,7 @@ import {
   update,
 } from "firebase/database";
 import { getFirebaseClient } from "./firebase";
+import { recordRatingPoint, saveDetailedGame } from "./historyService";
 import { lookupOpening } from "./openings";
 import {
   ChatMessage,
@@ -102,24 +103,40 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       lastSeen: serverTimestamp(),
     };
     await update(userRef, updatedPatch);
-    return {
+    const resolvedProfile: UserProfile = {
       uid: user.uid,
       ...existing,
       displayName: updatedPatch.displayName,
       photoURL: updatedPatch.photoURL,
       lastSeen: Date.now(),
     };
+    void set(ref(fb.db, `userDirectory/${user.uid}`), {
+      displayName: resolvedProfile.displayName,
+      handle: resolvedProfile.handle,
+      photoURL: resolvedProfile.photoURL ?? null,
+      country: resolvedProfile.country ?? "",
+      rapid: resolvedProfile.ratings?.rapid ?? 1200,
+      blitz: resolvedProfile.ratings?.blitz ?? 1200,
+      bullet: resolvedProfile.ratings?.bullet ?? 1200,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    return resolvedProfile;
   }
 
   const handle = sanitizeHandle(safeName, user.uid);
+  const now = Date.now();
   const profileData = {
     displayName: safeName,
     photoURL: user.photoURL ?? null,
     handle,
+    bio: "",
+    country: "",
     createdAt: serverTimestamp(),
+    joinedAt: now,
     lastSeen: serverTimestamp(),
     ratings: { bullet: 1200, blitz: 1200, rapid: 1200 },
-    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 },
+    peakRatings: { bullet: 1200, blitz: 1200, rapid: 1200 },
+    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 },
   };
   await set(userRef, profileData);
   try {
@@ -127,16 +144,30 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   } catch {
     // Non-fatal if handle already taken.
   }
+  void set(ref(fb.db, `userDirectory/${user.uid}`), {
+    displayName: safeName,
+    handle,
+    photoURL: user.photoURL ?? null,
+    country: "",
+    rapid: 1200,
+    blitz: 1200,
+    bullet: 1200,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
 
   return {
     uid: user.uid,
     displayName: safeName,
     photoURL: user.photoURL ?? null,
     handle,
-    createdAt: Date.now(),
-    lastSeen: Date.now(),
+    bio: "",
+    country: "",
+    createdAt: now,
+    joinedAt: now,
+    lastSeen: now,
     ratings: { bullet: 1200, blitz: 1200, rapid: 1200 },
-    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 },
+    peakRatings: { bullet: 1200, blitz: 1200, rapid: 1200 },
+    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 },
   };
 }
 
@@ -725,58 +756,108 @@ export async function settleMyOnlineGame(
   const uciArr = moveEntries.map((m) => m.u);
   const sanArr = moveEntries.map((m) => m.s);
   const op = lookupOpening(uciArr);
+  const replay = game.startFen === "startpos" ? new Chess() : new Chess(game.startFen);
+  for (const s of sanArr) {
+    try {
+      replay.move(s);
+    } catch {
+      break;
+    }
+  }
 
   const userRef = ref(fb.db, `users/${profile.uid}`);
   const tx = await runTransaction(userRef, (cur: UserProfile | null) => {
     if (!cur) return cur;
     const prevRating = cur.ratings?.[category] ?? 1200;
     const nextRating = Math.max(100, Math.min(3500, prevRating + delta));
-    const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 };
+    const prevPeak = cur.peakRatings?.[category] ?? prevRating;
+    const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 };
+    const nextStreak =
+      score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0;
     return {
       ...cur,
       lastSeen: Date.now(),
       ratings: { ...cur.ratings, [category]: nextRating },
+      peakRatings: {
+        bullet: cur.peakRatings?.bullet ?? cur.ratings?.bullet ?? 1200,
+        blitz: cur.peakRatings?.blitz ?? cur.ratings?.blitz ?? 1200,
+        rapid: cur.peakRatings?.rapid ?? cur.ratings?.rapid ?? 1200,
+        [category]: Math.max(prevPeak, nextRating),
+      },
       stats: {
         ...stats,
         wins: stats.wins + (score === 1 ? 1 : 0),
         losses: stats.losses + (score === 0 ? 1 : 0),
         draws: stats.draws + (score === 0.5 ? 1 : 0),
-        streak: score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0,
+        streak: nextStreak,
+        bestStreak: Math.max(stats.bestStreak ?? 0, nextStreak),
       },
     };
   });
 
   const updated = tx.snapshot.val() as UserProfile | null;
+  const ratingAfter = updated?.ratings?.[category] ?? Math.max(100, mySeatRating + delta);
   if (updated) {
     const gamesPlayed =
       (updated.stats?.wins ?? 0) + (updated.stats?.losses ?? 0) + (updated.stats?.draws ?? 0);
-    await set(ref(fb.db, `leaderboard/${category}/${profile.uid}`), {
-      displayName: updated.displayName,
-      photoURL: updated.photoURL ?? null,
-      rating: updated.ratings[category],
-      games: gamesPlayed,
-    });
+    await Promise.all([
+      set(ref(fb.db, `leaderboard/${category}/${profile.uid}`), {
+        displayName: updated.displayName,
+        photoURL: updated.photoURL ?? null,
+        rating: ratingAfter,
+        games: gamesPlayed,
+      }),
+      update(ref(fb.db, `userDirectory/${profile.uid}`), {
+        rapid: updated.ratings.rapid,
+        blitz: updated.ratings.blitz,
+        bullet: updated.ratings.bullet,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {}),
+      recordRatingPoint(profile.uid, category, ratingAfter, delta, game.id),
+    ]);
   }
 
-  const record: CloudSavedGame = {
+  const durationSec =
+    game.startedAt && game.finishedAt ? Math.max(1, Math.round((game.finishedAt - game.startedAt) / 1000)) : undefined;
+
+  const summary: CloudSavedGame = {
     gameId: game.id,
-    kind: "online",
+    kind: game.mode === "invite" ? "friend" : "online",
+    rated: true,
     opponentName: opp.displayName,
     opponentRating: opp.rating,
     opponentPhoto: opp.photoURL ?? null,
+    white: game.white
+      ? { uid: game.white.uid, name: game.white.displayName, photoURL: game.white.photoURL ?? null, rating: game.white.rating }
+      : undefined,
+    black: game.black
+      ? { uid: game.black.uid, name: game.black.displayName, photoURL: game.black.photoURL ?? null, rating: game.black.rating }
+      : undefined,
     playerColor: isWhite ? "w" : "b",
+    score,
     result: game.result,
     resultReason: game.resultReason ?? undefined,
-    opening: op ? `${op.eco} ${op.name}` : undefined,
-    tcKey: game.tcKey,
-    plyCount: uciArr.length,
+    ratingBefore: mySeatRating,
+    ratingAfter,
     ratingDelta: delta,
+    opening: op ? `${op.eco} ${op.name}` : undefined,
+    openingEco: op?.eco,
+    openingName: op?.name,
+    tcKey: game.tcKey,
+    category,
+    movesCount: Math.ceil(uciArr.length / 2),
+    plyCount: uciArr.length,
+    durationSec,
     dateMs: Date.now(),
-    sanMoves: sanArr.join(" "),
-    uciMoves: uciArr.join(" "),
-    startFen: game.startFen,
   };
-  await set(myHistoryRef, record);
+
+  await saveDetailedGame(profile.uid, summary, {
+    startFen: game.startFen,
+    finalFen: replay.fen(),
+    pgn: replay.pgn(),
+    uciMoves: uciArr.join(" "),
+    sanMoves: sanArr.join(" "),
+  });
   await updatePresenceStatus(profile.uid, "idle");
   return delta;
 }

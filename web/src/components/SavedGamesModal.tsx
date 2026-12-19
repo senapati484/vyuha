@@ -6,8 +6,9 @@ import { SavedGame } from "@/lib/storage";
 
 export interface SavedGameListItem extends SavedGame {
   source?: "local" | "cloud";
-  kind?: "bot" | "online";
+  kind?: "bot" | "online" | "friend" | "coach";
   ratingDelta?: number;
+  plyCount?: number;
 }
 
 interface SavedGamesModalProps {
@@ -108,9 +109,9 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
                         <span className="truncate">
                           vs {g.opponentName} <span className="font-mono text-[11px] font-medium opacity-70">({g.opponentElo})</span>
                         </span>
-                        {g.kind === "online" && (
+                        {(g.kind === "online" || g.kind === "friend" || g.kind === "coach") && (
                           <span className="shrink-0 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold uppercase text-sky-600 dark:text-sky-400">
-                            Online
+                            {g.kind}
                           </span>
                         )}
                         {typeof g.ratingDelta === "number" && (
@@ -125,7 +126,7 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
                       </span>
                       <span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-slate-400">
                         {g.opening ? `${g.opening} · ` : ""}
-                        {new Date(g.dateIso).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {g.sanMoves.length} plies
+                        {new Date(g.dateIso).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {g.sanMoves.length || g.plyCount || 0} plies
                       </span>
                     </span>
                   </button>

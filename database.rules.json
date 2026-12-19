@@ -7,7 +7,7 @@
       "$uid": {
         ".read": "auth != null",
         ".write": "auth != null && auth.uid === $uid",
-        ".validate": "newData.hasChildren(['displayName', 'createdAt', 'lastSeen', 'ratings', 'stats'])",
+        ".validate": "newData.hasChildren(['displayName', 'lastSeen', 'ratings', 'stats'])",
         "displayName": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
         },
@@ -16,6 +16,12 @@
         },
         "handle": {
           ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_]{3,24}$/)"
+        },
+        "bio": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "country": {
+          ".validate": "newData.isString() && newData.val().length <= 8"
         },
         "ratings": {
           "bullet": { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3500" },
@@ -32,6 +38,15 @@
       }
     },
 
+    "userDirectory": {
+      ".read": "auth != null",
+      ".indexOn": ["handle", "displayName", "rapid"],
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['displayName', 'handle'])"
+      }
+    },
+
     "usernames": {
       "$handle": {
         ".read": "auth != null",
@@ -45,6 +60,97 @@
       "$uid": {
         ".write": "auth != null && auth.uid === $uid",
         ".validate": "newData.hasChildren(['online', 'lastSeen'])"
+      }
+    },
+
+    "friends": {
+      "$uid": {
+        ".read": "auth != null",
+        "$friendUid": {
+          ".write": "auth != null && (auth.uid === $uid || (auth.uid === $friendUid && (!newData.exists() || root.child('friendRequests').child($friendUid).child($uid).exists() || root.child('friendRequests').child($uid).child($friendUid).exists())))"
+        }
+      }
+    },
+
+    "friendRequests": {
+      "$toUid": {
+        ".read": "auth != null && auth.uid === $toUid",
+        "$fromUid": {
+          ".read": "auth != null && (auth.uid === $toUid || auth.uid === $fromUid)",
+          ".write": "auth != null && (auth.uid === $fromUid || auth.uid === $toUid)",
+          ".validate": "!newData.exists() || (newData.hasChildren(['fromUid', 'fromName', 'status', 'createdAt']) && newData.child('fromUid').val() === $fromUid)"
+        }
+      }
+    },
+
+    "friendRequestsSent": {
+      "$fromUid": {
+        ".read": "auth != null && auth.uid === $fromUid",
+        "$toUid": {
+          ".read": "auth != null && (auth.uid === $fromUid || auth.uid === $toUid)",
+          ".write": "auth != null && (auth.uid === $fromUid || auth.uid === $toUid)"
+        }
+      }
+    },
+
+    "challenges": {
+      "$toUid": {
+        ".read": "auth != null && auth.uid === $toUid",
+        "$challengeId": {
+          ".read": "auth != null && (auth.uid === $toUid || data.child('fromUid').val() === auth.uid)",
+          ".write": "auth != null && ((!data.exists() && newData.child('fromUid').val() === auth.uid) || auth.uid === $toUid || data.child('fromUid').val() === auth.uid)"
+        }
+      }
+    },
+
+    "dmThreads": {
+      "$threadId": {
+        ".read": "auth != null && $threadId.contains(auth.uid)",
+        ".write": "auth != null && $threadId.contains(auth.uid)"
+      }
+    },
+
+    "dmMessages": {
+      "$threadId": {
+        ".read": "auth != null && $threadId.contains(auth.uid)",
+        "$msgId": {
+          ".write": "auth != null && !data.exists() && $threadId.contains(auth.uid) && newData.child('uid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['uid', 'name', 'text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 400"
+        }
+      }
+    },
+
+    "userInbox": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".indexOn": ["lastAt"],
+        "$threadId": {
+          ".write": "auth != null && (auth.uid === $uid || $threadId.contains(auth.uid))"
+        }
+      }
+    },
+
+    "notifications": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".indexOn": ["createdAt", "read"],
+        "$notifId": {
+          ".write": "auth != null && (auth.uid === $uid || (!data.exists() && newData.child('fromUid').val() === auth.uid))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['type', 'fromUid', 'fromName', 'text', 'read', 'createdAt']) && newData.child('text').isString() && newData.child('text').val().length <= 240)"
+        }
+      }
+    },
+
+    "ratingHistory": {
+      "$uid": {
+        ".read": "auth != null",
+        "$category": {
+          ".indexOn": ["ts"],
+          "$entryId": {
+            ".write": "auth != null && auth.uid === $uid && ($category === 'bullet' || $category === 'blitz' || $category === 'rapid')",
+            ".validate": "newData.hasChildren(['rating', 'delta', 'gameId', 'ts']) && newData.child('rating').isNumber()"
+          }
+        }
       }
     },
 
@@ -96,11 +202,20 @@
 
     "userGames": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".indexOn": ["dateMs", "kind"],
+        ".read": "auth != null",
+        ".indexOn": ["dateMs", "kind", "category", "starred"],
         "$gameId": {
-          ".write": "auth != null && (auth.uid === $uid || root.child('games').child($gameId).child('white/uid').val() === auth.uid || root.child('games').child($gameId).child('black/uid').val() === auth.uid)",
-          ".validate": "newData.hasChildren(['gameId', 'kind', 'opponentName', 'playerColor', 'result', 'dateMs'])"
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "!newData.exists() || newData.hasChildren(['gameId', 'kind', 'playerColor', 'result', 'dateMs'])"
+        }
+      }
+    },
+
+    "gameArchives": {
+      "$uid": {
+        ".read": "auth != null",
+        "$gameId": {
+          ".write": "auth != null && auth.uid === $uid"
         }
       }
     },

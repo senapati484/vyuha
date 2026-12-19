@@ -28,20 +28,32 @@ Unlike Firestore, Firebase Realtime Database downloads entire subtrees when read
 
 | Top-level path | Purpose | Access |
 |---|---|---|
-| `users/<uid>` | Profile, ratings (`bullet`/`blitz`/`rapid`), W/L/D stats, `activeGameId` | Read: signed-in · Write: owner |
-| `usernames/<handle>` | Unique lowercase handle → `uid` reservation | Read: signed-in · Write: claim if free |
+| `users/<uid>` | Profile, `bio`, `country`, `handle`, `joinedAt`, ratings (`bullet`/`blitz`/`rapid`), `peakRatings`, W/L/D stats (`bestStreak`), `botProgress/<botId>` (1–3 stars, best accuracy, wins), `coachPrefs`, `awards`, `activeGameId` | Read: signed-in · Write: owner |
+| `userDirectory/<uid>` | Lightweight player directory (`displayName`, `handle`, `photoURL`, `country`, `rapid`, `blitz`, `bullet`) for friend search | Read: signed-in · Write: owner · Indexed by `handle`, `displayName`, `rapid` |
+| `usernames/<handle>` | Unique lowercase handle → `uid` reservation | Read: signed-in · Write: claim if free / owner release |
 | `presence/<uid>` | Live `online` flag via `onDisconnect()`, `status` (`idle`/`searching`/`playing`) | Read: signed-in · Write: owner |
+| `friends/<uid>/<friendUid>` | Bidirectional accepted friend edges (`handle`, `displayName`, `photoURL`, `since`) | Read: signed-in · Write: owner or accepted friend request peer |
+| `friendRequests/<toUid>/<fromUid>` | Incoming pending friend requests | Read: recipient/sender · Write: sender/recipient |
+| `friendRequestsSent/<fromUid>/<toUid>` | Outgoing pending friend requests | Read: sender/recipient · Write: sender/recipient |
+| `challenges/<toUid>/<challengeId>` | Direct friend game challenges (`inviteCode`, `gameId`, `baseSec`, `incSec`, `fromRating`, `status`) | Read: recipient/sender · Write: sender create / recipient update |
+| `dmThreads/<threadId>` | Direct message thread metadata (`sortedUidA_sortedUidB`) | Read/Write: thread members only |
+| `dmMessages/<threadId>/<msgId>` | Append-only DM messages (`<= 400` chars) | Read/Write: thread members only |
+| `userInbox/<uid>/<threadId>` | Per-user DM inbox preview rows with `unread` counter and `lastAt` | Read: owner · Write: thread members · Indexed by `lastAt` |
+| `notifications/<uid>/<notifId>` | Unified alerts (`friend_request`, `friend_accepted`, `challenge`, `dm`) with `read` flag | Read: owner · Write: owner or sender create · Indexed by `createdAt`, `read` |
+| `ratingHistory/<uid>/<category>/<entryId>` | Rating progression curve points (`rating`, `delta`, `gameId`, `ts`) for profile charts | Read: signed-in · Write: owner · Indexed by `ts` |
 | `matchmaking/<tcKey>/<uid>` | Quick-match queue partitioned by time control (`60+0`, `180+2`, `300+0`, `600+0`, `900+10`) | Indexed by `rating`, `createdAt`, `matchedGameId` |
 | `games/<gameId>` | Live match state (`white`, `black`, `fen`, `turn`, `ply`, `whiteMs`, `blackMs`, `lastMoveAt`, `moves/<ply>`, draw/rematch/result) | Read/Write: seated players (or open waiting seat join) |
 | `invites/<CODE>` | 6-char uppercase friend invite codes (`?game=<CODE>`) | Read: signed-in · Write: creator or single claim |
-| `userGames/<uid>/<gameId>` | Cloud game history (both **online** and **bot** matches) | Read: owner · Write: owner or match opponent · Indexed by `dateMs` |
+| `userGames/<uid>/<gameId>` | **Lightweight** game summary rows (`kind`: `online`/`friend`/`bot`/`coach`, `white`/`black` sides, `score`, `result`, `ratingBefore`/`After`/`Delta`, accuracies, `openingEco`/`openingName`, `tcKey`, `category`, `durationSec`, `starred`, `assistsUsed`, `coachId`) | Read: signed-in · Write: owner · Indexed by `dateMs`, `kind`, `category`, `starred` |
+| `gameArchives/<uid>/<gameId>` | **Heavy** full replay payload (`startFen`, `finalFen`, `pgn`, `uciMoves`, `sanMoves`, cached WASM `review`) loaded on demand | Read: signed-in · Write: owner |
 | `leaderboard/<category>/<uid>` | Public ranked leaderboard per category (`bullet`/`blitz`/`rapid`) | Read: **public** · Write: owner · Indexed by `rating` |
 | `chat/<gameId>/<msgId>` | Real-time match chat isolated from `games/<gameId>` move listeners | Read/Write: seated players (`<= 240` chars, append-only) |
 
 ---
 
-## 3. Fair-Play & Clock Sync Notes (Spark Free Plan)
+## 3. Bandwidth & Fair-Play Notes (Spark Free Plan)
 
+- **Split history/archives:** Profile lists only read shallow `userGames/<uid>` summary rows. Full PGN/UCI move lists and cached WASM Game Review JSON live in `gameArchives/<uid>/<gameId>` and load strictly when a player opens `Review`. Once reviewed, subsequent visits render instantaneously in `0ms`.
 - **Synchronized clocks:** Clients subscribe to `.info/serverTimeOffset` so remaining time (`whiteMs` / `blackMs`) always subtracts elapsed server time (`Date.now() + offset - lastMoveAt`), eliminating skew between devices.
 - **No-cheating UI guardrails:** During active online matches, `Hint`, `Undo`, and live `Why?` analysis are disabled; `Review` and `Why?` unlock automatically once the game finishes.
-- **Spark plan trust boundary:** Security rules enforce authentication, turn ownership on `moves/<ply>`, single-claim invites, non-decreasing `ratingApplied`, and strict schema validation. For prize/tournament play with cryptographic server-side move validation and authoritative clocks, add a Blaze Cloud Function or lightweight Node API route calling `chess.js` before writing moves.
+- **Spark plan trust boundary:** Security rules enforce authentication, turn ownership on `moves/<ply>`, single-claim invites, thread-member DM isolation, non-decreasing `ratingApplied`, and strict schema validation. For prize/tournament play with cryptographic server-side move validation and authoritative clocks, add a Blaze Cloud Function or lightweight Node API route calling `chess.js` before writing moves.

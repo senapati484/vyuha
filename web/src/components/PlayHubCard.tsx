@@ -1,14 +1,16 @@
 "use client";
 
 import React from "react";
-import { Bot, History, Sparkles, Swords, Trophy, Users } from "lucide-react";
+import { Bot, GraduationCap, History, Sparkles, Swords, Trophy, Users } from "lucide-react";
 
 interface PlayHubCardProps {
   activeBotName: string;
   activeBotElo: number;
   onlineCount: number;
+  coachName?: string;
   onPlayOnline: () => void;
   onPlayBots: () => void;
+  onPlayCoach: () => void;
   onPlayAdaptive: () => void;
   onPlayFriend: () => void;
   onOpenHistory: () => void;
@@ -19,8 +21,10 @@ export function PlayHubCard({
   activeBotName,
   activeBotElo,
   onlineCount,
+  coachName = "Acharya",
   onPlayOnline,
   onPlayBots,
+  onPlayCoach,
   onPlayAdaptive,
   onPlayFriend,
   onOpenHistory,
@@ -42,7 +46,14 @@ export function PlayHubCard({
       onClick: onPlayBots,
     },
     {
-      title: "Adaptive Coach",
+      title: "Play Coach",
+      sub: `Guided voiceover lesson with ${coachName}`,
+      Icon: GraduationCap,
+      accent: "bg-teal-500/15 text-teal-600 dark:text-teal-400",
+      onClick: onPlayCoach,
+    },
+    {
+      title: "Adaptive Match",
       sub: "Bot adjusts strength as you play + Why? hints",
       Icon: Sparkles,
       accent: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
