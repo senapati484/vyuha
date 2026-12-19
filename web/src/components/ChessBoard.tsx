@@ -4,7 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Chess, Square } from "chess.js";
 import { ChessPiece, PieceCode } from "./pieces";
 import { MOVE_BADGE_META, MoveBadge } from "./MoveBadge";
-import { ANIM_DURATION_MS, AnimMode, BOARD_THEMES, BoardThemeId } from "@/lib/preferences";
+import {
+  ANIM_DURATION_MS,
+  AnimMode,
+  BOARD_THEMES,
+  BoardThemeId,
+  CoordMode,
+  PieceSetId,
+} from "@/lib/preferences";
 import { MoveClass } from "@/lib/review";
 
 export interface Arrow {
@@ -32,8 +39,11 @@ interface ChessBoardProps {
   hintArrow?: Arrow | null;
   reviewBadge?: MoveClass | null;
   themeId: BoardThemeId;
+  pieceSet?: PieceSetId;
   animMode: AnimMode;
-  showCoords: boolean;
+  coordMode?: CoordMode;
+  highlightLastMove?: boolean;
+  showCoords?: boolean;
   onMove: (from: string, to: string, promotion?: string) => boolean;
 }
 
@@ -367,10 +377,14 @@ export function ChessBoard({
   hintArrow,
   reviewBadge = null,
   themeId,
+  pieceSet = "chaturanga",
   animMode,
-  showCoords,
+  coordMode,
+  highlightLastMove = true,
+  showCoords = true,
   onMove,
 }: ChessBoardProps) {
+  const effectiveCoordMode: CoordMode = coordMode ?? (showCoords ? "inside" : "off");
   const theme = BOARD_THEMES[themeId];
   const durationMs = ANIM_DURATION_MS[animMode];
 
@@ -606,7 +620,7 @@ export function ChessBoard({
 
   const allArrows = hintArrow ? [...userArrows, hintArrow] : userArrows;
 
-  return (
+  const boardSurface = (
     <div
       ref={boardRef}
       role="grid"
@@ -625,7 +639,9 @@ export function ChessBoard({
           const sq = coordsToSq(col, row, orientation)!;
           const isLight = (row + col) % 2 === 0;
           const code = pieces.get(sq);
-          const isLast = Boolean(lastMove && (lastMove.from === sq || lastMove.to === sq));
+          const isLast = Boolean(
+            highlightLastMove && lastMove && (lastMove.from === sq || lastMove.to === sq)
+          );
           const isReviewDest = Boolean(reviewBadge && lastMove && lastMove.to === sq);
           const isPremoveSq = Boolean(premove && (premove.from === sq || premove.to === sq));
           const isDragHover = Boolean(effectiveDragState && effectiveDragState.hoverSq === sq);
@@ -687,8 +703,8 @@ export function ChessBoard({
                 />
               )}
 
-              {/* Coordinates */}
-              {showCoords && col === 0 && (
+              {/* Coordinates (Inside mode) */}
+              {effectiveCoordMode === "inside" && col === 0 && (
                 <span
                   className="pointer-events-none absolute left-1 top-0.5 font-mono text-[10px] font-bold leading-none opacity-80"
                   style={{ color: labelColor }}
@@ -696,7 +712,7 @@ export function ChessBoard({
                   {orientation === "w" ? RANKS[row] : RANKS[7 - row]}
                 </span>
               )}
-              {showCoords && row === 7 && (
+              {effectiveCoordMode === "inside" && row === 7 && (
                 <span
                   className="pointer-events-none absolute bottom-0.5 right-1 font-mono text-[10px] font-bold leading-none opacity-80"
                   style={{ color: labelColor }}
@@ -727,7 +743,7 @@ export function ChessBoard({
             style={{ transform: `translate3d(${col * 100}%, ${row * 100}%, 0)` }}
           >
             <div className="anim-capture-ghost flex h-full w-full items-center justify-center">
-              <ChessPiece code={g.code} className="h-[88%] w-[88%]" />
+              <ChessPiece code={g.code} pieceSet={pieceSet} className="h-[88%] w-[88%]" />
             </div>
           </div>
         );
@@ -798,6 +814,7 @@ export function ChessBoard({
               >
                 <ChessPiece
                   code={tp.code}
+                  pieceSet={pieceSet}
                   className="h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
                 />
               </div>
@@ -876,6 +893,7 @@ export function ChessBoard({
         >
           <ChessPiece
             code={effectiveDragState.code}
+            pieceSet={pieceSet}
             className="h-[92%] w-[92%] drop-shadow-[0_10px_14px_rgba(0,0,0,0.38)]"
           />
         </div>
@@ -897,7 +915,11 @@ export function ChessBoard({
                 }}
                 className="btn-tactile flex h-16 w-16 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-emerald-950/60"
               >
-                <ChessPiece code={`${pendingPromo.color}${promo}` as PieceCode} className="h-14 w-14" />
+                <ChessPiece
+                  code={`${pendingPromo.color}${promo}` as PieceCode}
+                  pieceSet={pieceSet}
+                  className="h-14 w-14"
+                />
               </button>
             ))}
             <button
@@ -910,6 +932,38 @@ export function ChessBoard({
           </div>
         </div>
       )}
+    </div>
+  );
+
+  if (effectiveCoordMode !== "outside") {
+    return boardSurface;
+  }
+
+  const ranks = orientation === "w" ? RANKS : [...RANKS].reverse();
+  const files = orientation === "w" ? FILES : [...FILES].reverse();
+
+  return (
+    <div className="flex w-full flex-col gap-0.5">
+      <div className="flex items-stretch gap-1">
+        <div className="grid w-3.5 shrink-0 grid-rows-8 select-none text-center font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+          {ranks.map((r) => (
+            <span key={r} className="flex items-center justify-center leading-none">
+              {r}
+            </span>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1">{boardSurface}</div>
+      </div>
+      <div className="flex items-center gap-1">
+        <span className="w-3.5 shrink-0" aria-hidden="true" />
+        <div className="grid flex-1 grid-cols-8 select-none text-center font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+          {files.map((f) => (
+            <span key={f} className="leading-none">
+              {f}
+            </span>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

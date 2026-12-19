@@ -13,8 +13,6 @@ import {
   Handshake,
   History,
   Lightbulb,
-  Maximize2,
-  Minimize2,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -25,15 +23,18 @@ import {
 } from "lucide-react";
 import { Arrow, ChessBoard, Premove } from "./ChessBoard";
 import { AuthButton } from "./AuthButton";
+import { CustomizeModal } from "./CustomizeModal";
 import { MoveBadge, MOVE_BADGE_META } from "./MoveBadge";
+import { NavRail } from "./NavRail";
 import { OnlineChatTab } from "./OnlineChatTab";
 import { OnlineLobbyModal } from "./OnlineLobbyModal";
+import { PlayHubCard } from "./PlayHubCard";
+import { ProfileModal } from "./ProfileModal";
 import { ChessPiece, PieceCode } from "./pieces";
 import { TracePanel } from "./TracePanel";
 import { AdaptiveChart } from "./AdaptiveChart";
 import { EvalBar } from "./EvalBar";
 import { EvalChart } from "./EvalChart";
-import { SettingsPopover } from "./SettingsPopover";
 import { NewGameModal, TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { SavedGameListItem, SavedGamesModal } from "./SavedGamesModal";
 import {
@@ -207,7 +208,9 @@ export function VyuhaApp() {
     getPreferencesSnapshot,
     getServerPreferencesSnapshot
   );
-  const [showSettings, setShowSettings] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [onlineLobbyTab, setOnlineLobbyTab] = useState<"quick" | "friend" | "leaders">("quick");
   const [zenMode, setZenMode] = useState(false);
   const [activeTab, setActiveTab] = useState<SidebarTab>("moves");
   const [hasUnreadTrace, setHasUnreadTrace] = useState(false);
@@ -1272,7 +1275,7 @@ export function VyuhaApp() {
     });
   }, [isOnlineFairPlayLock, engineReady, uciMoves.length, startFen, stopSearch]);
 
-  const handleOpenSaved = async () => {
+  const loadMergedGames = useCallback(async (): Promise<SavedGameListItem[]> => {
     const local = await listGames();
     const combined = new Map<string, SavedGameListItem>();
     for (const g of local) {
@@ -1301,9 +1304,75 @@ export function VyuhaApp() {
         }
       }
     }
-    const sorted = Array.from(combined.values()).sort((a, b) => b.dateIso.localeCompare(a.dateIso));
-    setSavedGames(sorted);
+    return Array.from(combined.values()).sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  }, []);
+
+  const handleOpenSaved = async () => {
+    setSavedGames(await loadMergedGames());
     setShowSaved(true);
+  };
+
+  const handleOpenProfile = async () => {
+    setSavedGames(await loadMergedGames());
+    setShowProfile(true);
+  };
+
+  const loadGameRecord = (g: SavedGameListItem, autoReview = false) => {
+    try {
+      stopSearch();
+      setOnlineGameId(null);
+      setOnlineGame(null);
+      setOnlineRatingDelta(null);
+      setOnlineChat([]);
+      const c = g.startFen === "startpos" ? new Chess() : new Chess(g.startFen);
+      const f = [c.fen()];
+      for (const s of g.sanMoves) {
+        c.move(s);
+        f.push(c.fen());
+      }
+      setStartFen(g.startFen);
+      setUciMoves(g.uciMoves);
+      setSanMoves(g.sanMoves);
+      setFens(f);
+      setViewPly(f.length - 1);
+      setGameResult(g.result);
+      setShowResultBanner(false);
+      setLiveInfo(null);
+      setHintArrow(null);
+      setTrace(null);
+      setTraceLoading(false);
+      setHasUnreadTrace(false);
+      setReview(null);
+      setShowSaved(false);
+      setShowProfile(false);
+      if (autoReview && engineReady && g.uciMoves.length > 0 && workerRef.current) {
+        setActiveTab("review");
+        reviewStateRef.current = {
+          active: true,
+          plyIdx: 0,
+          prevWhiteCp: 0,
+          prevMate: null,
+          prevBest: "",
+          plies: [],
+        };
+        setReviewProgress({ cur: 0, total: g.uciMoves.length });
+        reqIdRef.current += 1;
+        reqPurposeRef.current = "review";
+        workerRef.current.postMessage({
+          type: "go",
+          reqId: reqIdRef.current,
+          fen: g.startFen,
+          moves: [],
+          maxDepth: 5,
+          maxNodes: 6000,
+          thinkMs: 120,
+        });
+      } else {
+        setActiveTab("moves");
+      }
+    } catch {
+      flashToast("Could not load saved game");
+    }
   };
 
   // Keyboard shortcuts.
@@ -1492,6 +1561,7 @@ export function VyuhaApp() {
                 <ChessPiece
                   key={`${p}-${idx}`}
                   code={p}
+                  pieceSet={prefs.pieceSet}
                   onDark={prefs.dark && p[0] === "b"}
                   className="h-3.5 w-3.5"
                 />
@@ -1535,109 +1605,125 @@ export function VyuhaApp() {
 
   return (
     <div className={prefs.dark ? "dark" : ""}>
-      <div className="vyuha-arena min-h-screen bg-[var(--surface-canvas)] pb-20 text-slate-900 transition-colors duration-200 lg:pb-6 dark:text-slate-100">
+      <div className="vyuha-arena flex min-h-screen bg-[var(--surface-canvas)] text-slate-900 transition-colors duration-200 dark:text-slate-100">
         {/* Screen reader live announcer */}
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
         </div>
 
-        {/* Slim Header */}
-        <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--surface-panel)]/90 backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
-            <div className="flex items-center gap-2.5">
-              <span
-                className="font-mark text-[26px] leading-none text-emerald-600 dark:text-emerald-400"
-                aria-hidden="true"
-              >
-                व्यूह
-              </span>
-              <div className="flex items-baseline gap-2">
-                <h1 className="text-[17px] font-bold tracking-[-0.025em]">Vyuha</h1>
-                <span className="hidden text-[11px] font-medium text-slate-500 sm:inline dark:text-slate-400">
-                  {engineError
-                    ? "Engine error"
-                    : engineReady
-                    ? `Ready · ${engineLoadMs}ms`
-                    : "Loading…"}
+        {/* Desktop Left Navigation Rail */}
+        <NavRail
+          engineReady={engineReady}
+          engineLoadMs={engineLoadMs}
+          engineError={engineError}
+          zenMode={zenMode}
+          dark={prefs.dark}
+          profile={profile}
+          onlineCount={onlineCount}
+          onPlayHub={() => {
+            setActiveTab("moves");
+            if (isOnlineMode && !isOnlineActive) {
+              setOnlineGameId(null);
+              setOnlineGame(null);
+            }
+          }}
+          onOnline={() => {
+            setOnlineLobbyTab("quick");
+            setShowOnlineLobby(true);
+          }}
+          onBots={() => {
+            setModalColor(playerColor);
+            setModalBot(bot);
+            setModalTc(tc);
+            setModalAdaptive(adaptive.enabled);
+            setShowNewGame(true);
+          }}
+          onHistory={() => void handleOpenSaved()}
+          onProfile={() => void handleOpenProfile()}
+          onCustomize={() => setShowCustomize(true)}
+          onToggleZen={() => setZenMode((z) => !z)}
+          onToggleDark={() => updatePrefs({ dark: !prefs.dark })}
+        />
+
+        {/* Right Workspace Column */}
+        <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-6">
+          {/* Mobile / Tablet Slim Header */}
+          <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--surface-panel)]/90 backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex h-14 items-center justify-between px-3">
+              <div className="flex items-center gap-2">
+                <span
+                  className="font-mark text-[25px] leading-none text-emerald-600 dark:text-emerald-400"
+                  aria-hidden="true"
+                >
+                  व्यूह
                 </span>
+                <h1 className="text-[16px] font-bold tracking-[-0.025em]">Vyuha</h1>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlineLobbyTab("quick");
+                    setShowOnlineLobby(true);
+                  }}
+                  aria-label="Play Online"
+                  className="btn-tactile rounded-lg bg-sky-600/12 p-2 text-sky-700 ring-1 ring-sky-500/30 dark:text-sky-300"
+                >
+                  <Swords className="h-4 w-4" />
+                </button>
+                <AuthButton
+                  profile={profile}
+                  loading={authLoading}
+                  onSignIn={async () => {
+                    const p = await signInWithGoogle();
+                    setProfile(p);
+                  }}
+                  onSignOut={async () => {
+                    await signOutUser(profile?.uid);
+                    setProfile(null);
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Saved games"
+                  onClick={() => void handleOpenSaved()}
+                  className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                >
+                  <History className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Customize board and pieces"
+                  onClick={() => setShowCustomize(true)}
+                  className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalColor(playerColor);
+                    setModalBot(bot);
+                    setModalTc(tc);
+                    setModalAdaptive(adaptive.enabled);
+                    setShowNewGame(true);
+                  }}
+                  className="btn-tactile ml-1 flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Play
+                </button>
               </div>
             </div>
+          </header>
 
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setShowOnlineLobby(true)}
-                className="btn-tactile mr-0.5 flex items-center gap-1.5 rounded-lg bg-sky-600/12 px-2.5 py-1.5 text-xs font-semibold text-sky-700 ring-1 ring-sky-500/30 hover:bg-sky-600/20 dark:text-sky-300"
-              >
-                <Swords className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Online</span>
-              </button>
-              <AuthButton
-                profile={profile}
-                loading={authLoading}
-                onSignIn={async () => {
-                  const p = await signInWithGoogle();
-                  setProfile(p);
-                }}
-                onSignOut={async () => {
-                  await signOutUser(profile?.uid);
-                  setProfile(null);
-                }}
-              />
-              <button
-                type="button"
-                aria-label={zenMode ? "Exit focus mode" : "Focus mode"}
-                title={zenMode ? "Exit focus mode (Z)" : "Focus mode (Z)"}
-                onClick={() => setZenMode((z) => !z)}
-                className="btn-tactile hidden rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:inline-flex dark:text-slate-300 dark:hover:bg-white/10"
-              >
-                {zenMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                aria-label="Saved games"
-                title="Saved games"
-                onClick={() => void handleOpenSaved()}
-                className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
-              >
-                <History className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Settings"
-                title="Settings"
-                aria-expanded={showSettings}
-                data-settings-toggle="true"
-                onClick={() => setShowSettings((s) => !s)}
-                className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalColor(playerColor);
-                  setModalBot(bot);
-                  setModalTc(tc);
-                  setModalAdaptive(adaptive.enabled);
-                  setShowNewGame(true);
-                }}
-                className="btn-tactile ml-1 flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
-              >
-                <Plus className="h-4 w-4" />
-                <span className="hidden sm:inline">Bots</span>
-                <span className="sm:hidden">Bots</span>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Main Workspace */}
-        <main
-          className={`mx-auto grid max-w-6xl grid-cols-1 gap-4 px-3 py-3 sm:px-4 lg:justify-center lg:gap-7 lg:py-6 ${
-            zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_364px]"
-          }`}
-        >
+          {/* Main Workspace */}
+          <main
+            className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-4 px-3 py-3 sm:px-5 lg:justify-center lg:gap-7 lg:py-6 ${
+              zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_376px]"
+            }`}
+          >
           {/* Hero Board Stage */}
           <section className="flex flex-col gap-2.5">
             {renderStrip(topColor, topIsBot)}
@@ -1666,8 +1752,10 @@ export function VyuhaApp() {
                   hintArrow={isOnlineFairPlayLock ? null : effectiveHintArrow}
                   reviewBadge={isOnlineFairPlayLock ? null : currentPlyReview?.classification ?? null}
                   themeId={prefs.boardTheme}
+                  pieceSet={prefs.pieceSet}
                   animMode={prefs.animMode}
-                  showCoords={prefs.showCoords}
+                  coordMode={prefs.coordMode}
+                  highlightLastMove={prefs.highlightLastMove}
                   onMove={handlePlayerMove}
                 />
 
@@ -1920,19 +2008,53 @@ export function VyuhaApp() {
                     className="flex-1 overflow-y-auto rounded-xl border border-[var(--border-hairline)] p-1.5"
                   >
                     {moveRows.length === 0 ? (
-                      <div className="flex h-full min-h-[150px] flex-col items-center justify-center px-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                        <p className="text-sm font-bold tracking-[-0.01em] text-slate-800 dark:text-slate-100">
-                          Your move
-                        </p>
-                        <p className="mt-1 max-w-[200px] leading-relaxed">
-                          Drag or click any {playerColor === "w" ? "White" : "Black"} piece to open the game.
-                        </p>
-                        <div className="mt-4 flex flex-wrap justify-center gap-2 text-[10px]">
-                          <span className="flex items-center gap-1"><kbd className="kbd-chip">H</kbd> Hint</span>
-                          <span className="flex items-center gap-1"><kbd className="kbd-chip">U</kbd> Undo</span>
-                          <span className="flex items-center gap-1"><kbd className="kbd-chip">F</kbd> Flip</span>
+                      !isOnlineMode && !gameResult ? (
+                        <div className="flex h-full flex-col p-1">
+                          <PlayHubCard
+                            activeBotName={bot.name}
+                            activeBotElo={bot.elo}
+                            onlineCount={onlineCount}
+                            onPlayOnline={() => {
+                              setOnlineLobbyTab("quick");
+                              setShowOnlineLobby(true);
+                            }}
+                            onPlayBots={() => {
+                              setModalColor(playerColor);
+                              setModalBot(bot);
+                              setModalTc(tc);
+                              setModalAdaptive(adaptive.enabled);
+                              setShowNewGame(true);
+                            }}
+                            onPlayAdaptive={() => {
+                              startNewGame(playerColor, bot, tc, true);
+                              flashToast(`Adaptive Coach started (${bot.elo} ±300)`);
+                            }}
+                            onPlayFriend={() => {
+                              setOnlineLobbyTab("friend");
+                              setShowOnlineLobby(true);
+                            }}
+                            onOpenHistory={() => void handleOpenSaved()}
+                            onOpenLeaderboard={() => {
+                              setOnlineLobbyTab("leaders");
+                              setShowOnlineLobby(true);
+                            }}
+                          />
                         </div>
-                      </div>
+                      ) : (
+                        <div className="flex h-full min-h-[150px] flex-col items-center justify-center px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                          <p className="text-sm font-bold tracking-[-0.01em] text-slate-800 dark:text-slate-100">
+                            Your move
+                          </p>
+                          <p className="mt-1 max-w-[200px] leading-relaxed">
+                            Drag or click any {effectiveMyColor === "w" ? "White" : "Black"} piece to open the game.
+                          </p>
+                          <div className="mt-4 flex flex-wrap justify-center gap-2 text-[10px]">
+                            <span className="flex items-center gap-1"><kbd className="kbd-chip">H</kbd> Hint</span>
+                            <span className="flex items-center gap-1"><kbd className="kbd-chip">U</kbd> Undo</span>
+                            <span className="flex items-center gap-1"><kbd className="kbd-chip">F</kbd> Flip</span>
+                          </div>
+                        </div>
+                      )
                     ) : (
                       <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-y-0.5 text-sm">
                         {moveRows.map((row) => {
@@ -2461,11 +2583,27 @@ export function VyuhaApp() {
           </button>
         </nav>
 
-        <SettingsPopover
-          open={showSettings}
+        <CustomizeModal
+          open={showCustomize}
           prefs={prefs}
           onChange={updatePrefs}
-          onClose={() => setShowSettings(false)}
+          onClose={() => setShowCustomize(false)}
+        />
+
+        <ProfileModal
+          open={showProfile}
+          profile={profile}
+          games={savedGames}
+          onClose={() => setShowProfile(false)}
+          onSignIn={async () => {
+            const p = await signInWithGoogle();
+            setProfile(p);
+          }}
+          onSignOut={async () => {
+            await signOutUser(profile?.uid);
+            setProfile(null);
+          }}
+          onReviewGame={(g) => loadGameRecord(g, true)}
         />
 
         <NewGameModal
@@ -2486,38 +2624,7 @@ export function VyuhaApp() {
           open={showSaved}
           games={savedGames}
           onClose={() => setShowSaved(false)}
-          onLoad={(g) => {
-            try {
-              stopSearch();
-              setOnlineGameId(null);
-              setOnlineGame(null);
-              setOnlineRatingDelta(null);
-              setOnlineChat([]);
-              const c = g.startFen === "startpos" ? new Chess() : new Chess(g.startFen);
-              const f = [c.fen()];
-              for (const s of g.sanMoves) {
-                c.move(s);
-                f.push(c.fen());
-              }
-              setStartFen(g.startFen);
-              setUciMoves(g.uciMoves);
-              setSanMoves(g.sanMoves);
-              setFens(f);
-              setViewPly(f.length - 1);
-              setGameResult(g.result);
-              setShowResultBanner(false);
-              setLiveInfo(null);
-              setHintArrow(null);
-              setTrace(null);
-              setTraceLoading(false);
-              setHasUnreadTrace(false);
-              setReview(null);
-              setActiveTab("moves");
-              setShowSaved(false);
-            } catch {
-              flashToast("Could not load saved game");
-            }
-          }}
+          onLoad={(g) => loadGameRecord(g, false)}
           onDelete={async (id) => {
             const target = savedGames.find((x) => x.id === id);
             if (target?.source === "cloud" && profileRef.current) {
@@ -2531,6 +2638,7 @@ export function VyuhaApp() {
 
         <OnlineLobbyModal
           open={showOnlineLobby}
+          initialTab={onlineLobbyTab}
           profile={profile}
           onlineCount={onlineCount}
           onClose={() => setShowOnlineLobby(false)}
@@ -2540,6 +2648,7 @@ export function VyuhaApp() {
           }}
           onEnterGame={enterOnlineGame}
         />
+        </div>
       </div>
     </div>
   );

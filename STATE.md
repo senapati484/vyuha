@@ -157,6 +157,14 @@ Vyuha/
   - Verified: `database.rules.json` & `firebase.json` valid JSON, `firebase` installed (`0` vulnerabilities), `detect.mjs` `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static build `1.47s`.
   - **User console steps remaining:** Enable Google Sign-In in Firebase Auth, publish `database.rules.json` in RTDB Rules, copy `.env.example` → `web/.env.local` with Web App `apiKey`/`messagingSenderId`/`appId`, restart `npm run dev`.
   - **Next track ready when desired:** Unique engine brand rename + search/NNUE strength upgrade (`vyuha datagen` 10–20M pilot + `bullet --features metal`).
+- **Platform Architecture, Customizer, Piece Sets & Profile Dashboard (`pieces.tsx`, `preferences.ts`, `ChessBoard.tsx`, `CustomizeModal.tsx`, `ProfileModal.tsx`, `NavRail.tsx`, `PlayHubCard.tsx`, `OnlineLobbyModal.tsx`, `VyuhaApp.tsx`):**
+  - Original platform upgrade inspired structurally by Play Hub / Board Customizer / Profile Dashboard while preserving Vyuha's own obsidian-slate + jade + `Bricolage Grotesque` + `Yatra One` zero-ad identity.
+  - **3 Switchable Original SVG Piece Sets (`pieces.tsx`):** `Vyuha` (`chaturanga`, sculpted & gradient-shaded), `Studio` (`ivory`, crisp flat vector), and `Bronze` (`gilded`, warm metallic sheen) — 100% original MIT-licensed SVGs.
+  - **6 Board Themes & Coordinate Modes (`preferences.ts`, `ChessBoard.tsx`):** added `Sandstone`, `Dusk`, and `Espresso` alongside `Jade`, `Walnut`, and `Slate`; added `coordMode` (`inside` / `outside` / `off` preserving exact board pointer geometry) and `highlightLastMove`.
+  - **Live 3×3 Board & Pieces Customizer (`CustomizeModal.tsx`):** tabbed modal (`Boards` / `Pieces` / `Gameplay`) with real-time 3×3 preview reflecting theme, piece set, coordinates, and last-move tint.
+  - **Slim Desktop Left Rail & Play Hub (`NavRail.tsx`, `PlayHubCard.tsx`):** persistent desktop left nav rail (`Play`, `Online`, `Bots`, `History`, `Profile`, `Customize`, `Focus`, dark/light, user pill) + tactile Play Hub cards (`Play Online`, `Play Bots`, `Adaptive Coach`, `Play a Friend`, `Game History`, `Leaderboard`) in the right panel before move 1, morphing seamlessly into `Moves / Why? / Review`.
+  - **Profile & Stats Dashboard (`ProfileModal.tsx`):** Google avatar, `@handle`, Bullet/Blitz/Rapid rating cards, W/L/D streak strip, and merged cloud+local Game History table with side swatches, outcome badges, rating deltas, and one-click `Review`.
+  - Verified: `detect.mjs` `0` findings (`[]`), ESLint `0/0`, Next.js `16.5.3` static build `1.75s`.
 
 ## Optional Next Actions (Post-v1)
 - Run 10–20M pilot datagen (`vyuha datagen`) → train NNUE with `tools/train/` (`bullet --features metal`) → embed `nnue.bin` → verify SPRT `>= +100 Elo`.

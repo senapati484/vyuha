@@ -23,6 +23,7 @@ const ONLINE_TCS = [
 
 interface OnlineLobbyModalProps {
   open: boolean;
+  initialTab?: LobbyTab;
   profile: UserProfile | null;
   onlineCount: number;
   onClose: () => void;
@@ -32,13 +33,21 @@ interface OnlineLobbyModalProps {
 
 export function OnlineLobbyModal({
   open,
+  initialTab = "quick",
   profile,
   onlineCount,
   onClose,
   onSignIn,
   onEnterGame,
 }: OnlineLobbyModalProps) {
-  const [tab, setTab] = useState<LobbyTab>("quick");
+  const [wasOpen, setWasOpen] = useState(open);
+  const [tab, setTab] = useState<LobbyTab>(initialTab);
+  if (open && !wasOpen) {
+    setWasOpen(true);
+    setTab(initialTab);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
   const [tcIdx, setTcIdx] = useState(2); // 5+0 default
   const [friendColor, setFriendColor] = useState<"w" | "b" | "random">("random");
   const [joinCode, setJoinCode] = useState("");
