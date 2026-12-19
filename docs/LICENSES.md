@@ -23,6 +23,11 @@ Every code dependency, external tool, opening book, piece set, and sound asset m
 | `web/public/pieces/chessnut/` (`chessnut`) | Apache 2.0 | Alexis Luengas (`LexLuengas/chessnut-pieces`, fetched via `lichess-org/lila`) |
 | `web/public/pieces/meridian/` (`meridian_shaded`) | CC0 1.0 (Public Domain) | Martin Sedlák (`kmar/chess_svg_piece_sets`) |
 | `web/public/pieces/fantasy/` (`fantasy`) | MIT | Maurizio Monge (`maurimo/chess-art`, fetched via `lichess-org/lila`) |
+| `web/public/pieces/spatial/` (`spatial`) | MIT | Maurizio Monge (`maurimo/chess-art`, fetched via `lichess-org/lila`) |
+| `web/public/pieces/celtic/` (`celtic`) | MIT | Maurizio Monge (`maurimo/chess-art`, fetched via `lichess-org/lila`) |
+| `web/public/pieces/livius/` (`livius`) | CC0 1.0 (Public Domain) | Martin Sedlák (`kmar/chess_svg_piece_sets`) |
+| `web/public/pieces/rhosgfx/` (`rhosgfx`) | CC0 1.0 (Public Domain) | RhosGFX (fetched via `lichess-org/lila`) |
+| `web/public/avatars/*.webp` | Original / First-party | Generated specifically for Vyuha using Gemini |
 | Procedural board finishes (`globals.css`) | Original / MIT | Pure CSS / inline SVG noise gradients (`wood`, `marble`, `glass`) |
 | Sound effects (`web/src/lib/sounds.ts`) | Original / MIT | Built (Phase 5) — Web Audio API synthesized tones, zero external files |
 

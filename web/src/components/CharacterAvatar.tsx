@@ -29,6 +29,33 @@ function hashSeed(str: string): number {
 const SKINS = ["#e4b592", "#d6a076", "#c68b59", "#ae7248", "#8d5836"];
 const HAIRS = ["#1d1924", "#2f221d", "#4a3326", "#111827", "#6b4f3a", "#cbd5e1"];
 
+const GEMINI_AVATARS = new Set([
+  "acharya",
+  "ananya",
+  "arjun",
+  "arya",
+  "dev",
+  "diya",
+  "ishaan",
+  "kabir",
+  "kavya",
+  "meera",
+  "mira",
+  "nandini",
+  "prime",
+  "rohan",
+  "siddharth",
+  "tara",
+  "vikram",
+]);
+
+function resolveAvatarKey(seed: string): string | null {
+  const lower = seed.toLowerCase();
+  if (GEMINI_AVATARS.has(lower)) return lower;
+  const normalized = lower.replace(/^coach_/, "").split("_")[0];
+  return GEMINI_AVATARS.has(normalized) ? normalized : null;
+}
+
 export function CharacterAvatar({
   seed,
   accent,
@@ -57,6 +84,25 @@ export function CharacterAvatar({
       : size === "xs"
       ? "h-7 w-7"
       : "h-10 w-10";
+
+  const avatarKey = resolveAvatarKey(seed);
+  if (avatarKey) {
+    return (
+      <div
+        className={`relative shrink-0 overflow-hidden rounded-xl shadow-sm ring-1 ring-inset ring-black/10 dark:ring-white/15 ${dims} ${className}`}
+        title={label}
+        aria-hidden="true"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`/avatars/${avatarKey}.webp`}
+          alt=""
+          draggable={false}
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
+  }
 
   return (
     <div

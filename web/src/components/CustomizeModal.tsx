@@ -231,7 +231,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
             )}
 
             {tab === "pieces" && (
-              <div className="space-y-2">
+              <div className="-mx-0.5 max-h-[348px] space-y-2 overflow-y-auto px-0.5 py-0.5">
                 {PIECE_SETS.map((set) => {
                   const active = prefs.pieceSet === set.id;
                   return (

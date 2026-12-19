@@ -21,7 +21,15 @@ interface PieceProps {
   pieceSet?: PieceSetId;
 }
 
-const EXTERNAL_SVG_SETS = new Set<PieceSetId>(["chessnut", "meridian", "fantasy"]);
+const EXTERNAL_SVG_SETS = new Set<PieceSetId>([
+  "chessnut",
+  "meridian",
+  "fantasy",
+  "spatial",
+  "celtic",
+  "livius",
+  "rhosgfx",
+]);
 
 export function ChessPiece({ code, className, onDark, pieceSet = "chaturanga" }: PieceProps) {
   const rawId = useId();

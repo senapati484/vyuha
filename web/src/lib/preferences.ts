@@ -34,7 +34,11 @@ export type PieceSetId =
   | "gilded"
   | "chessnut"
   | "meridian"
-  | "fantasy";
+  | "fantasy"
+  | "spatial"
+  | "celtic"
+  | "livius"
+  | "rhosgfx";
 
 export type CoordMode = "inside" | "outside" | "off";
 export type AnimMode = "normal" | "snappy" | "off";
@@ -228,6 +232,10 @@ export const PIECE_SETS: PieceSetMeta[] = [
   { id: "chessnut", label: "Chessnut", tagline: "Balanced tournament classic", license: "Apache 2.0" },
   { id: "meridian", label: "Meridian 1952", tagline: "Shaded vintage print style", license: "CC0" },
   { id: "fantasy", label: "Fantasy", tagline: "Expressive sculpted vector", license: "MIT" },
+  { id: "spatial", label: "Spatial", tagline: "Bold 3D-shaded modern", license: "MIT" },
+  { id: "celtic", label: "Celtic", tagline: "Ornate heirloom silhouette", license: "MIT" },
+  { id: "livius", label: "Livius", tagline: "Clean minimalist sculpted", license: "CC0" },
+  { id: "rhosgfx", label: "Rhos", tagline: "Crisp outlined graphic vector", license: "CC0" },
 ];
 
 export const ANIM_DURATION_MS: Record<AnimMode, number> = {
@@ -279,6 +287,10 @@ const VALID_PIECE_SETS = new Set<PieceSetId>([
   "chessnut",
   "meridian",
   "fantasy",
+  "spatial",
+  "celtic",
+  "livius",
+  "rhosgfx",
 ]);
 
 const VALID_FINISHES = new Set<BoardFinish>([
