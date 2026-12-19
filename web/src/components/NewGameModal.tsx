@@ -124,57 +124,73 @@ export function NewGameModal({
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
             Opponent ({LADDER_BOTS.length} calibrated bots)
           </p>
-          <div className="mt-1.5 grid max-h-60 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
-            {LADDER_BOTS.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => onBot(b)}
-                className={`btn-tactile flex items-start gap-2.5 rounded-xl p-2 text-left text-xs ring-1 ${
-                  bot.id === b.id
-                    ? "bg-emerald-50 ring-2 ring-emerald-600 dark:bg-emerald-500/15"
-                    : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
-                }`}
-              >
-                <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white"
-                  style={{ backgroundColor: b.accent }}
+          <div className="relative mt-1.5 min-h-0 flex-1">
+            <div className="grid max-h-64 grid-cols-1 gap-1.5 overflow-y-auto p-0.5 pb-4 pr-1.5 sm:grid-cols-2">
+              {LADDER_BOTS.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onBot(b)}
+                  className={`btn-tactile flex items-start gap-2.5 rounded-xl p-2 text-left text-xs ring-1 ${
+                    bot.id === b.id
+                      ? "bg-emerald-50 ring-2 ring-emerald-600 dark:bg-emerald-500/15 dark:ring-emerald-500"
+                      : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
+                  }`}
                 >
-                  {b.avatar}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-1 font-semibold">
-                    <span className="truncate">{b.name}</span>
-                    <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] tabular-nums dark:bg-white/10">
-                      {b.elo}
+                  <span
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white shadow-sm ring-1 ring-inset ring-black/15"
+                    style={{ backgroundColor: b.accent }}
+                  >
+                    {b.avatar}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-1 font-semibold">
+                      <span className="truncate">{b.name}</span>
+                      <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] tabular-nums dark:bg-white/10">
+                        {b.elo}
+                      </span>
+                    </span>
+                    <span className="block text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                      {b.style}
+                    </span>
+                    <span className="mt-0.5 block line-clamp-2 text-[10px] text-slate-600 dark:text-slate-400">
+                      {b.description}
                     </span>
                   </span>
-                  <span className="block text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                    {b.style}
-                  </span>
-                  <span className="mt-0.5 block line-clamp-2 text-[10px] text-slate-600 dark:text-slate-400">
-                    {b.description}
-                  </span>
-                </span>
-              </button>
-            ))}
+                </button>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-white to-transparent dark:from-[#121826]"
+            />
           </div>
         </div>
 
-        <label className="mt-3.5 flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 text-xs dark:border-white/10">
-          <span>
-            <span className="font-semibold">Adaptive strength</span>
-            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-xs dark:border-white/10">
+          <div className="min-w-0">
+            <p className="font-semibold">Adaptive strength</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Adjusts bot Elo up to ±50/move within ±300 of {bot.elo}
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            checked={adaptive}
-            onChange={(e) => onAdaptive(e.target.checked)}
-            className="h-4 w-4 accent-emerald-600"
-          />
-        </label>
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={adaptive}
+            aria-label="Adaptive strength"
+            onClick={() => onAdaptive(!adaptive)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ${
+              adaptive ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                adaptive ? "translate-x-[18px]" : "translate-x-[3px]"
+              }`}
+            />
+          </button>
+        </div>
 
         <div className="mt-4 flex gap-2">
           <button

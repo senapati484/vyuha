@@ -12,6 +12,21 @@ interface SavedGamesModalProps {
   onDelete: (id: string) => void;
 }
 
+function resultBadge(result: string, playerColor: "w" | "b"): { label: string; tone: string } {
+  const lower = result.toLowerCase();
+  if (lower.includes("draw") || lower.includes("stalemate") || lower.includes("insufficient") || lower.includes("repetition") || lower.includes("50-move")) {
+    return { label: "½-½", tone: "bg-slate-500/15 text-slate-700 dark:text-slate-300" };
+  }
+  const whiteWon = lower.includes("white wins");
+  const playerWon = (whiteWon && playerColor === "w") || (!whiteWon && playerColor === "b");
+  return {
+    label: whiteWon ? "1-0" : "0-1",
+    tone: playerWon
+      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+      : "bg-red-500/15 text-red-700 dark:text-red-300",
+  };
+}
+
 export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: SavedGamesModalProps) {
   useEffect(() => {
     if (!open) return;
@@ -53,34 +68,42 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
               Completed games are automatically saved here in your browser for replay and review.
             </div>
           ) : (
-            games.map((g) => (
-              <div
-                key={g.id}
-                className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs transition hover:border-emerald-500/40 dark:border-white/10"
-              >
-                <button
-                  type="button"
-                  onClick={() => onLoad(g)}
-                  className="min-w-0 flex-1 text-left"
+            games.map((g) => {
+              const badge = resultBadge(g.result, g.playerColor);
+              return (
+                <div
+                  key={g.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs transition hover:border-emerald-500/40 hover:bg-slate-50/70 dark:border-white/10 dark:hover:bg-white/[0.03]"
                 >
-                  <div className="truncate font-semibold">
-                    vs {g.opponentName} ({g.opponentElo}) · {g.result}
-                  </div>
-                  <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                    {g.opening ? `${g.opening} · ` : ""}
-                    {new Date(g.dateIso).toLocaleString()}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Delete saved game"
-                  onClick={() => onDelete(g.id)}
-                  className="btn-tactile ml-2 rounded-lg p-1.5 text-red-500 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))
+                  <button
+                    type="button"
+                    onClick={() => onLoad(g)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <span className={`shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] font-bold tabular-nums ${badge.tone}`}>
+                      {badge.label}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">
+                        vs {g.opponentName} <span className="font-mono text-[11px] font-medium opacity-70">({g.opponentElo})</span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {g.opening ? `${g.opening} · ` : ""}
+                        {new Date(g.dateIso).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {g.sanMoves.length} plies
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Delete saved game"
+                    onClick={() => onDelete(g.id)}
+                    className="btn-tactile shrink-0 rounded-lg p-1.5 text-red-500/75 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400/80 dark:hover:text-red-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })
           )}
         </div>
       </div>

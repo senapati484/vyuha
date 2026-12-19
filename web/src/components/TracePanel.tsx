@@ -22,6 +22,12 @@ const THREAT_STYLE: Record<string, string> = {
 };
 
 function fmtCp(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 29000) {
+    const plies = Math.max(0, 30000 - abs);
+    const moves = plies === 0 ? 0 : Math.ceil(plies / 2);
+    return v > 0 ? (moves === 0 ? "#" : `M${moves}`) : moves === 0 ? "-#" : `-M${moves}`;
+  }
   return v > 0 ? `+${v}` : `${v}`;
 }
 

@@ -12,15 +12,17 @@ export type PieceCode =
 interface PieceProps {
   code: PieceCode;
   className?: string;
+  /** Boosts black-piece silhouette contrast on dark UI strips. */
+  onDark?: boolean;
 }
 
-export function ChessPiece({ code, className }: PieceProps) {
+export function ChessPiece({ code, className, onDark }: PieceProps) {
   const isWhite = code[0] === "w";
   const kind = code[1];
-  const fill = isWhite ? "#fbf7ee" : "#182330";
-  const stroke = isWhite ? "#1c2836" : "#0b111a";
-  const accent = isWhite ? "#d6cbb3" : "#3a4f66";
-  const detail = isWhite ? "#1c2836" : "#dce6f2";
+  const fill = isWhite ? "#fbf7ee" : "#1c2836";
+  const stroke = isWhite ? "#1c2836" : onDark ? "#cbd5e1" : "#0b111a";
+  const accent = isWhite ? "#d6cbb3" : "#56708d";
+  const detail = isWhite ? "#1c2836" : "#e2ebf5";
 
   return (
     <svg

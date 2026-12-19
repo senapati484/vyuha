@@ -25,6 +25,7 @@ import { ChessPiece, PieceCode } from "./pieces";
 import { TracePanel } from "./TracePanel";
 import { AdaptiveChart } from "./AdaptiveChart";
 import { EvalBar } from "./EvalBar";
+import { EvalChart } from "./EvalChart";
 import { SettingsPopover } from "./SettingsPopover";
 import { NewGameModal, TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { SavedGamesModal } from "./SavedGamesModal";
@@ -172,7 +173,8 @@ export function VyuhaApp() {
 
   const [whiteSec, setWhiteSec] = useState<number>(TIME_CONTROLS[4].baseSec);
   const [blackSec, setBlackSec] = useState<number>(TIME_CONTROLS[4].baseSec);
-  const [gameOverText, setGameOverText] = useState<string | null>(null);
+  const [gameResult, setGameResult] = useState<string | null>(null);
+  const [showResultBanner, setShowResultBanner] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [liveInfo, setLiveInfo] = useState<SearchInfoMsg | null>(null);
   const [hintArrow, setHintArrow] = useState<Arrow | null>(null);
@@ -213,6 +215,8 @@ export function VyuhaApp() {
   const startFenRef = useRef(startFen);
   const uciMovesRef = useRef(uciMoves);
   const sanMovesRef = useRef(sanMoves);
+  const fensRef = useRef(fens);
+  const adaptiveRef = useRef(adaptive);
   const activeTabRef = useRef(activeTab);
   const moveListScrollRef = useRef<HTMLDivElement>(null);
 
@@ -233,6 +237,12 @@ export function VyuhaApp() {
   useEffect(() => {
     sanMovesRef.current = sanMoves;
   }, [sanMoves]);
+  useEffect(() => {
+    fensRef.current = fens;
+  }, [fens]);
+  useEffect(() => {
+    adaptiveRef.current = adaptive;
+  }, [adaptive]);
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
@@ -260,7 +270,7 @@ export function VyuhaApp() {
   const chessNow = useMemo(() => new Chess(currentFen), [currentFen]);
   const chessViewed = useMemo(() => new Chess(viewedFen), [viewedFen]);
   const isAtLatest = viewPly === fens.length - 1;
-  const isGameActive = !gameOverText && !chessNow.isGameOver();
+  const isGameActive = !gameResult && !chessNow.isGameOver();
 
   const lastMove = useMemo(() => {
     if (viewPly === 0) return null;
@@ -275,19 +285,71 @@ export function VyuhaApp() {
     [review, viewPly]
   );
 
-  const evalBarData = useMemo(() => {
-    if (currentPlyReview) {
-      return { whiteCp: currentPlyReview.evalAfterWhiteCp, mateWhite: currentPlyReview.mateWhite };
+  const viewedTerminal = useMemo(() => {
+    if (!chessViewed.isGameOver()) return null;
+    if (chessViewed.isCheckmate()) {
+      return chessViewed.turn() === "w"
+        ? { whiteCp: -100000, label: "0-1" }
+        : { whiteCp: 100000, label: "1-0" };
     }
-    if (liveInfo) {
+    return { whiteCp: 0, label: "½-½" };
+  }, [chessViewed]);
+
+  const evalBarData = useMemo(() => {
+    if (viewedTerminal) {
+      return { whiteCp: viewedTerminal.whiteCp, mateWhite: null, terminalLabel: viewedTerminal.label };
+    }
+    if (currentPlyReview) {
+      return {
+        whiteCp: currentPlyReview.evalAfterWhiteCp,
+        mateWhite: currentPlyReview.mateWhite,
+        terminalLabel: null,
+      };
+    }
+    if (isAtLatest && liveInfo) {
       const stmWhite = chessNow.turn() === "w";
       return {
         whiteCp: stmWhite ? liveInfo.score : -liveInfo.score,
         mateWhite: liveInfo.mate !== null ? (stmWhite ? liveInfo.mate : -liveInfo.mate) : null,
+        terminalLabel: null,
       };
     }
-    return { whiteCp: 0, mateWhite: null };
-  }, [currentPlyReview, liveInfo, chessNow]);
+    return { whiteCp: 0, mateWhite: null, terminalLabel: null };
+  }, [viewedTerminal, currentPlyReview, isAtLatest, liveInfo, chessNow]);
+
+  const persistFinishedGame = useCallback(
+    (resultText: string, movesUci: string[], movesSan: string[], fenStart: string) => {
+      if (movesUci.length === 0) return;
+      const replay = fenStart === "startpos" ? new Chess() : new Chess(fenStart);
+      for (const s of movesSan) {
+        try {
+          replay.move(s);
+        } catch {
+          break;
+        }
+      }
+      const op = lookupOpening(movesUci);
+      void saveGame({
+        id: `${Date.now()}`,
+        dateIso: new Date().toISOString(),
+        opponentName: bot.name,
+        opponentElo: bot.elo,
+        playerColor,
+        result: resultText,
+        opening: op ? `${op.eco} ${op.name}` : undefined,
+        pgn: replay.pgn(),
+        uciMoves: movesUci,
+        sanMoves: movesSan,
+        startFen: fenStart,
+      });
+    },
+    [bot.name, bot.elo, playerColor]
+  );
+
+  const persistRef = useRef(persistFinishedGame);
+  useEffect(() => {
+    persistRef.current = persistFinishedGame;
+  }, [persistFinishedGame]);
 
   const effectiveHintArrow = useMemo(() => {
     if (hintArrow) return hintArrow;
@@ -345,7 +407,8 @@ export function VyuhaApp() {
         } else if (c.isInsufficientMaterial()) {
           resultText = "Draw by insufficient material";
         }
-        setGameOverText(resultText);
+        setGameResult(resultText);
+        setShowResultBanner(true);
         setAnnouncement(`${res.san}. ${resultText}`);
         const op = lookupOpening(nextUci);
         void saveGame({
@@ -397,6 +460,14 @@ export function VyuhaApp() {
     const worker = new Worker("/workers/engine-worker.js", { type: "module" });
     workerRef.current = worker;
 
+    worker.onerror = (err) => {
+      setEngineError(err.message || "Engine worker crashed");
+      setThinking(false);
+      setTraceLoading(false);
+      setReviewProgress(null);
+      reviewStateRef.current = null;
+    };
+
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
       if (msg.type === "ready") {
@@ -405,8 +476,11 @@ export function VyuhaApp() {
       } else if (msg.type === "error") {
         setEngineError(msg.message);
         setThinking(false);
+        setTraceLoading(false);
+        setReviewProgress(null);
+        reviewStateRef.current = null;
       } else if (msg.type === "info") {
-        if (msg.reqId === reqIdRef.current) {
+        if (msg.reqId === reqIdRef.current && reqPurposeRef.current !== "review") {
           setLiveInfo(msg);
         }
       } else if (msg.type === "trace") {
@@ -421,20 +495,35 @@ export function VyuhaApp() {
         if (msg.reqId !== reqIdRef.current) return;
         setThinking(false);
         const bm = msg.bestMove;
-        if (!bm || bm === "0000" || bm.length < 4) return;
 
+        // Handle game review BEFORE the "0000" guard so stalemate/checkmate final plies complete cleanly.
         if (reqPurposeRef.current === "review" && reviewStateRef.current?.active) {
           const rs = reviewStateRef.current;
           const total = uciMovesRef.current.length;
-          const stmWhite = rs.plyIdx % 2 === 0;
-          const whiteCp = stmWhite ? msg.score : -msg.score;
-          const mateWhite = msg.mate !== null ? (stmWhite ? msg.mate : -msg.mate) : null;
+          const fenAtPly = fensRef.current[rs.plyIdx];
+          const chessAtPly = fenAtPly ? new Chess(fenAtPly) : null;
+          const stmWhite = chessAtPly ? chessAtPly.turn() === "w" : rs.plyIdx % 2 === 0;
+
+          let whiteCp = stmWhite ? msg.score : -msg.score;
+          let mateWhite = msg.mate !== null ? (stmWhite ? msg.mate : -msg.mate) : null;
+          if (chessAtPly?.isGameOver()) {
+            if (chessAtPly.isCheckmate()) {
+              whiteCp = stmWhite ? -100000 : 100000;
+              mateWhite = null;
+            } else {
+              whiteCp = 0;
+              mateWhite = null;
+            }
+          }
 
           if (rs.plyIdx > 0) {
             const moveIdx = rs.plyIdx - 1;
-            const mover: "w" | "b" = moveIdx % 2 === 0 ? "w" : "b";
-            const wpBefore = cpToWinPct(rs.prevWhiteCp, rs.prevMate);
-            const wpAfter = cpToWinPct(whiteCp, mateWhite);
+            const mover: "w" | "b" =
+              fensRef.current[moveIdx] ? new Chess(fensRef.current[moveIdx]).turn() : moveIdx % 2 === 0 ? "w" : "b";
+            const wpBefore =
+              rs.prevWhiteCp >= 90000 ? 100 : rs.prevWhiteCp <= -90000 ? 0 : cpToWinPct(rs.prevWhiteCp, rs.prevMate);
+            const wpAfter =
+              whiteCp >= 90000 ? 100 : whiteCp <= -90000 ? 0 : cpToWinPct(whiteCp, mateWhite);
             const winLoss = mover === "w" ? Math.max(0, wpBefore - wpAfter) : Math.max(0, wpAfter - wpBefore);
             const uciPlayed = uciMovesRef.current[moveIdx];
             const isTop = uciPlayed === rs.prevBest;
@@ -455,7 +544,7 @@ export function VyuhaApp() {
 
           rs.prevWhiteCp = whiteCp;
           rs.prevMate = mateWhite;
-          rs.prevBest = bm;
+          rs.prevBest = bm && bm !== "0000" ? bm : "";
 
           if (rs.plyIdx < total) {
             rs.plyIdx += 1;
@@ -475,6 +564,13 @@ export function VyuhaApp() {
             setReviewProgress(null);
             setReview(summarizeReview(rs.plies));
             flashToast("Game review ready");
+          }
+          return;
+        }
+
+        if (!bm || bm === "0000" || bm.length < 4) {
+          if (reqPurposeRef.current === "hint") {
+            flashToast("No legal moves");
           }
           return;
         }
@@ -523,8 +619,9 @@ export function VyuhaApp() {
     reqIdRef.current += 1;
     reqPurposeRef.current = "bot";
     setThinking(true);
-    const activeElo = adaptive.enabled ? adaptive.currentElo : bot.elo;
-    const activeKnobs = adaptive.enabled ? knobsForAdaptiveElo(activeElo) : bot;
+    const curAdaptive = adaptiveRef.current;
+    const activeElo = curAdaptive.enabled ? curAdaptive.currentElo : bot.elo;
+    const activeKnobs = curAdaptive.enabled ? knobsForAdaptiveElo(activeElo) : bot;
     worker.postMessage({
       type: "go",
       reqId: reqIdRef.current,
@@ -538,7 +635,7 @@ export function VyuhaApp() {
       tempCp: activeKnobs.tempCp,
       mistakeElo: activeElo < 1900 ? activeElo : 0,
     });
-  }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot, adaptive]);
+  }, [engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot]);
 
   // Clocks.
   useEffect(() => {
@@ -548,7 +645,10 @@ export function VyuhaApp() {
       if (turn === "w") {
         setWhiteSec((s) => {
           if (s <= 1) {
-            setGameOverText("Time out — Black wins!");
+            const msg = "Time out — Black wins!";
+            setGameResult(msg);
+            setShowResultBanner(true);
+            persistRef.current(msg, uciMovesRef.current, sanMovesRef.current, startFenRef.current);
             playSound("gameover", soundRef.current);
             workerRef.current?.postMessage({ type: "stop" });
             return 0;
@@ -558,7 +658,10 @@ export function VyuhaApp() {
       } else {
         setBlackSec((s) => {
           if (s <= 1) {
-            setGameOverText("Time out — White wins!");
+            const msg = "Time out — White wins!";
+            setGameResult(msg);
+            setShowResultBanner(true);
+            persistRef.current(msg, uciMovesRef.current, sanMovesRef.current, startFenRef.current);
             playSound("gameover", soundRef.current);
             workerRef.current?.postMessage({ type: "stop" });
             return 0;
@@ -572,6 +675,8 @@ export function VyuhaApp() {
 
   const stopSearch = useCallback(() => {
     reqIdRef.current += 1;
+    reviewStateRef.current = null;
+    setReviewProgress(null);
     workerRef.current?.postMessage({ type: "stop" });
     setThinking(false);
   }, []);
@@ -596,7 +701,8 @@ export function VyuhaApp() {
       setViewPly(0);
       setWhiteSec(chosenTc.baseSec);
       setBlackSec(chosenTc.baseSec);
-      setGameOverText(null);
+      setGameResult(null);
+      setShowResultBanner(false);
       setLiveInfo(null);
       setHintArrow(null);
       setTrace(null);
@@ -630,8 +736,10 @@ export function VyuhaApp() {
     setSanMoves(sanMoves.slice(0, nextLen));
     setFens(fens.slice(0, nextLen + 1));
     setViewPly(nextLen);
-    setGameOverText(null);
+    setGameResult(null);
+    setShowResultBanner(false);
     setHintArrow(null);
+    setReview(null);
   }, [uciMoves, sanMoves, fens, chessNow, playerColor, stopSearch]);
 
   const handleHint = useCallback(() => {
@@ -725,9 +833,12 @@ export function VyuhaApp() {
         setSanMoves([]);
         setFens([c.fen()]);
         setViewPly(0);
-        setGameOverText(null);
+        setGameResult(null);
+        setShowResultBanner(false);
         setHintArrow(null);
         setReview(null);
+        setTrace(null);
+        setLiveInfo(null);
         flashToast("FEN loaded");
       } else {
         c.loadPgn(text);
@@ -748,9 +859,12 @@ export function VyuhaApp() {
         setSanMoves(nextSan);
         setFens(nextFens);
         setViewPly(nextFens.length - 1);
-        setGameOverText(null);
+        setGameResult(null);
+        setShowResultBanner(false);
         setHintArrow(null);
         setReview(null);
+        setTrace(null);
+        setLiveInfo(null);
         flashToast("PGN loaded");
       }
       setPgnInput("");
@@ -818,10 +932,15 @@ export function VyuhaApp() {
             </div>
             <div className="mt-0.5 flex h-4 items-center gap-0.5">
               {pieces.slice(0, 12).map((p, idx) => (
-                <ChessPiece key={`${p}-${idx}`} code={p} className="h-3.5 w-3.5" />
+                <ChessPiece
+                  key={`${p}-${idx}`}
+                  code={p}
+                  onDark={prefs.dark && p[0] === "b"}
+                  className="h-3.5 w-3.5"
+                />
               ))}
               {adv > 0 && (
-                <span className="ml-1 font-mono text-[11px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                <span className="ml-1 font-mono text-[11px] font-semibold text-slate-600 tabular-nums dark:text-slate-300">
                   +{adv}
                 </span>
               )}
@@ -921,6 +1040,7 @@ export function VyuhaApp() {
                 whiteCp={evalBarData.whiteCp}
                 mateWhite={evalBarData.mateWhite}
                 orientation={orientation}
+                terminalLabel={evalBarData.terminalLabel}
               />
               <div className="relative flex-1">
                 <ChessBoard
@@ -937,9 +1057,9 @@ export function VyuhaApp() {
                 />
 
                 {/* Result Banner */}
-                {gameOverText && (
+                {gameResult && showResultBanner && (
                   <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white/95 p-5 text-center shadow-2xl backdrop-blur-md dark:border-white/15 dark:bg-[#121826]/95">
-                    <p className="text-lg font-bold tracking-tight">{gameOverText}</p>
+                    <p className="text-lg font-bold tracking-tight">{gameResult}</p>
                     <div className="mt-4 flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
@@ -951,7 +1071,7 @@ export function VyuhaApp() {
                       <button
                         type="button"
                         onClick={() => {
-                          setGameOverText(null);
+                          setShowResultBanner(false);
                           handleStartReview();
                         }}
                         className="btn-tactile rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
@@ -960,7 +1080,7 @@ export function VyuhaApp() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setGameOverText(null)}
+                        onClick={() => setShowResultBanner(false)}
                         className="btn-tactile rounded-xl bg-slate-200 px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-100"
                       >
                         Board
@@ -976,20 +1096,43 @@ export function VyuhaApp() {
 
           {/* Streamlined Right Panel (3 Tabs) */}
           <aside className="flex flex-col gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm lg:max-h-[696px]">
-            {/* Compact Engine Status Row */}
-            <div className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
-              <div className="flex min-w-0 items-center gap-2 font-mono tabular-nums">
-                <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                  {liveInfo ? formatScore(liveInfo.score, liveInfo.mate, chessNow.turn()) : "0.00"}
-                </span>
-                <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                  {liveInfo?.pv?.length ? liveInfo.pv.slice(0, 4).join(" ") : "Ready to play"}
-                </span>
-              </div>
-              {liveInfo && (
-                <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                  d{liveInfo.depth} · {(liveInfo.nps / 1000).toFixed(0)}k
-                </span>
+            {/* Compact Engine / Result Status Row */}
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
+              {gameResult ? (
+                <>
+                  <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                    {gameResult}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled)}
+                    className="btn-tactile shrink-0 rounded-md bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-600/25 dark:text-emerald-300"
+                  >
+                    Rematch
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="flex min-w-0 items-center gap-2 font-mono tabular-nums">
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                      {evalBarData.terminalLabel
+                        ? evalBarData.terminalLabel
+                        : liveInfo
+                        ? formatScore(liveInfo.score, liveInfo.mate, chessNow.turn())
+                        : currentPlyReview
+                        ? formatScore(currentPlyReview.evalAfterWhiteCp, currentPlyReview.mateWhite, "w")
+                        : "0.00"}
+                    </span>
+                    <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                      {liveInfo?.pv?.length ? liveInfo.pv.slice(0, 4).join(" ") : "Ready to play"}
+                    </span>
+                  </div>
+                  {liveInfo && (
+                    <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                      d{liveInfo.depth} · {(liveInfo.nps / 1000).toFixed(0)}k
+                    </span>
+                  )}
+                </>
               )}
             </div>
 
@@ -1107,22 +1250,6 @@ export function VyuhaApp() {
                       </div>
                     )}
                   </div>
-
-                  {/* Playback Nav */}
-                  <div className="mt-2 flex items-center justify-around rounded-xl bg-[var(--surface-subtle)] py-1">
-                    <button type="button" aria-label="First move" onClick={() => setViewPly(0)} className="btn-tactile rounded-lg p-1.5 hover:bg-white dark:hover:bg-white/10">
-                      <ChevronFirst className="h-4 w-4" />
-                    </button>
-                    <button type="button" aria-label="Previous move" onClick={() => setViewPly((p) => Math.max(0, p - 1))} className="btn-tactile rounded-lg p-1.5 hover:bg-white dark:hover:bg-white/10">
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button type="button" aria-label="Next move" onClick={() => setViewPly((p) => Math.min(fens.length - 1, p + 1))} className="btn-tactile rounded-lg p-1.5 hover:bg-white dark:hover:bg-white/10">
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                    <button type="button" aria-label="Latest move" onClick={() => setViewPly(fens.length - 1)} className="btn-tactile rounded-lg p-1.5 hover:bg-white dark:hover:bg-white/10">
-                      <ChevronLast className="h-4 w-4" />
-                    </button>
-                  </div>
                 </div>
               )}
 
@@ -1183,6 +1310,29 @@ export function VyuhaApp() {
                         </div>
                       </div>
 
+                      <EvalChart
+                        plies={review.plies}
+                        viewPly={viewPly}
+                        onSelectPly={(ply) => setViewPly(ply)}
+                      />
+
+                      <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px] tabular-nums">
+                        <div className="rounded-lg bg-emerald-500/10 py-1.5 text-emerald-700 dark:text-emerald-300">
+                          <span className="font-bold">{review.counts.w.best + review.counts.b.best}</span>
+                          <span className="ml-1 font-sans font-medium opacity-80">Best</span>
+                        </div>
+                        <div className="rounded-lg bg-amber-500/10 py-1.5 text-amber-700 dark:text-amber-300">
+                          <span className="font-bold">{review.counts.w.inaccuracy + review.counts.b.inaccuracy}</span>
+                          <span className="ml-1 font-sans font-medium opacity-80">Inacc</span>
+                        </div>
+                        <div className="rounded-lg bg-red-500/10 py-1.5 text-red-700 dark:text-red-300">
+                          <span className="font-bold">
+                            {review.counts.w.mistake + review.counts.b.mistake + review.counts.w.blunder + review.counts.b.blunder}
+                          </span>
+                          <span className="ml-1 font-sans font-medium opacity-80">Mist/Bl</span>
+                        </div>
+                      </div>
+
                       <div className="space-y-1">
                         <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                           Key moments (click to inspect)
@@ -1236,6 +1386,49 @@ export function VyuhaApp() {
               )}
             </div>
 
+            {/* Always-Visible Playback Nav across Moves / Why? / Review */}
+            <div className="flex items-center justify-around rounded-xl bg-[var(--surface-subtle)] py-1">
+              <button
+                type="button"
+                aria-label="First move"
+                disabled={viewPly === 0}
+                onClick={() => setViewPly(0)}
+                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+              >
+                <ChevronFirst className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Previous move"
+                disabled={viewPly === 0}
+                onClick={() => setViewPly((p) => Math.max(0, p - 1))}
+                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="min-w-[3.5rem] text-center font-mono text-[10px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                {viewPly}/{fens.length - 1}
+              </span>
+              <button
+                type="button"
+                aria-label="Next move"
+                disabled={viewPly >= fens.length - 1}
+                onClick={() => setViewPly((p) => Math.min(fens.length - 1, p + 1))}
+                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Latest move"
+                disabled={viewPly >= fens.length - 1}
+                onClick={() => setViewPly(fens.length - 1)}
+                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+              >
+                <ChevronLast className="h-4 w-4" />
+              </button>
+            </div>
+
             {/* Desktop Action Bar */}
             <div className="hidden grid-cols-5 gap-1.5 border-t border-[var(--border-hairline)] pt-2.5 lg:grid">
               <button
@@ -1273,7 +1466,10 @@ export function VyuhaApp() {
                 onClick={() => {
                   if (!isGameActive) return;
                   stopSearch();
-                  setGameOverText("Draw by agreement");
+                  const msg = "Draw by agreement";
+                  setGameResult(msg);
+                  setShowResultBanner(true);
+                  persistFinishedGame(msg, uciMoves, sanMoves, startFen);
                   playSound("gameover", soundRef.current);
                 }}
                 disabled={!isGameActive}
@@ -1288,7 +1484,10 @@ export function VyuhaApp() {
                 onClick={() => {
                   if (!isGameActive) return;
                   stopSearch();
-                  setGameOverText(playerColor === "w" ? "White resigned — Black wins!" : "Black resigned — White wins!");
+                  const msg = playerColor === "w" ? "White resigned — Black wins!" : "Black resigned — White wins!";
+                  setGameResult(msg);
+                  setShowResultBanner(true);
+                  persistFinishedGame(msg, uciMoves, sanMoves, startFen);
                   playSound("gameover", soundRef.current);
                 }}
                 disabled={!isGameActive}
@@ -1338,7 +1537,7 @@ export function VyuhaApp() {
                     <button
                       type="button"
                       onClick={handleImport}
-                      className="btn-tactile flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900"
+                      className="btn-tactile flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-[#223047] dark:text-slate-100 dark:ring-1 dark:ring-white/10 dark:hover:bg-[#2c3d59]"
                     >
                       <Upload className="h-3 w-3" /> Load
                     </button>
@@ -1444,22 +1643,32 @@ export function VyuhaApp() {
           games={savedGames}
           onClose={() => setShowSaved(false)}
           onLoad={(g) => {
-            stopSearch();
-            const c = g.startFen === "startpos" ? new Chess() : new Chess(g.startFen);
-            const f = [c.fen()];
-            for (const s of g.sanMoves) {
-              c.move(s);
-              f.push(c.fen());
+            try {
+              stopSearch();
+              const c = g.startFen === "startpos" ? new Chess() : new Chess(g.startFen);
+              const f = [c.fen()];
+              for (const s of g.sanMoves) {
+                c.move(s);
+                f.push(c.fen());
+              }
+              setStartFen(g.startFen);
+              setUciMoves(g.uciMoves);
+              setSanMoves(g.sanMoves);
+              setFens(f);
+              setViewPly(f.length - 1);
+              setGameResult(g.result);
+              setShowResultBanner(false);
+              setLiveInfo(null);
+              setHintArrow(null);
+              setTrace(null);
+              setTraceLoading(false);
+              setHasUnreadTrace(false);
+              setReview(null);
+              setActiveTab("moves");
+              setShowSaved(false);
+            } catch {
+              flashToast("Could not load saved game");
             }
-            setStartFen(g.startFen);
-            setUciMoves(g.uciMoves);
-            setSanMoves(g.sanMoves);
-            setFens(f);
-            setViewPly(f.length - 1);
-            setGameOverText(null);
-            setReview(null);
-            setActiveTab("moves");
-            setShowSaved(false);
           }}
           onDelete={async (id) => {
             await deleteGame(id);
