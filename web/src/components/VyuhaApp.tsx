@@ -1204,16 +1204,15 @@ export function VyuhaApp() {
           const to = bm.slice(2, 4);
           const promo = bm.length > 4 ? bm[4] : undefined;
 
-          // Pace bot replies so your own piece finishes landing before the bot picks up & glides its piece.
+          // Natural human-like bot thinking delay (subtracts real search time so deep positions don't double-wait).
           const curTc = tcRef.current;
+          const jitter = ((msg.reqId * 137 + bm.charCodeAt(0) * 31 + bm.charCodeAt(2) * 17) % 100) / 100;
           const minThinkBeat =
-            curTc.baseSec === 0
-              ? 420
+            curTc.baseSec === 0 || curTc.baseSec >= 600
+              ? Math.round(920 + jitter * 820) // 0.92s – 1.74s natural rapid/casual pause
               : curTc.baseSec <= 60
-              ? 140
-              : curTc.baseSec <= 180
-              ? 280
-              : 420;
+              ? Math.round(220 + jitter * 200) // 0.22s – 0.42s bullet tempo
+              : Math.round(480 + jitter * 440); // 0.48s – 0.92s blitz tempo
           const sincePlayer =
             lastPlayerMoveAtRef.current > 0 ? performance.now() - lastPlayerMoveAtRef.current : 200;
           const waitMs =
@@ -1278,7 +1277,14 @@ export function VyuhaApp() {
         const from = bookPick.uci.slice(0, 2);
         const to = bookPick.uci.slice(2, 4);
         const promo = bookPick.uci.length > 4 ? bookPick.uci[4] : undefined;
-        const waitMs = animModeRef.current === "off" ? 0 : 420;
+        const bookJitter = ((uciMoves.length * 97 + legendId.charCodeAt(0) * 19) % 100) / 100;
+        const bookPause =
+          tc.baseSec > 0 && tc.baseSec <= 60
+            ? Math.round(240 + bookJitter * 160)
+            : tc.baseSec > 0 && tc.baseSec <= 180
+            ? Math.round(460 + bookJitter * 320)
+            : Math.round(720 + bookJitter * 480);
+        const waitMs = animModeRef.current === "off" ? 0 : bookPause;
         if (botDelayTimerRef.current !== null) window.clearTimeout(botDelayTimerRef.current);
         botDelayTimerRef.current = window.setTimeout(() => {
           botDelayTimerRef.current = null;
@@ -1319,6 +1325,7 @@ export function VyuhaApp() {
     startFen,
     uciMoves,
     bot,
+    tc.baseSec,
     coachModeActive,
     selectedCoach.id,
     coachEvalPending,

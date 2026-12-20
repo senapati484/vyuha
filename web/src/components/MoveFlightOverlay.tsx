@@ -44,60 +44,9 @@ function buildWaypoints(from: string, to: string, orientation: "w" | "b", isKnig
     // Move along the long 2-square leg first, turn 90°, then finish the 1-square leg.
     const corner =
       adx > ady ? { col: end.col, row: start.row } : { col: start.col, row: end.row };
-    return { start, corner, end, pts: [start, corner, end] };
+    return { start, corner, end };
   }
-  return { start, corner: null as { col: number; row: number } | null, end, pts: [start, end] };
-}
-
-function buildStepDots(
-  start: { col: number; row: number },
-  corner: { col: number; row: number } | null,
-  end: { col: number; row: number }
-): Array<{ col: number; row: number; isCorner?: boolean }> {
-  const dots: Array<{ col: number; row: number; isCorner?: boolean }> = [];
-  const walk = (a: { col: number; row: number }, b: { col: number; row: number }, markEndAsCorner: boolean) => {
-    const steps = Math.max(Math.abs(b.col - a.col), Math.abs(b.row - a.row));
-    for (let i = 1; i <= steps; i++) {
-      const col = a.col + Math.round(((b.col - a.col) * i) / steps);
-      const row = a.row + Math.round(((b.row - a.row) * i) / steps);
-      if (col === end.col && row === end.row) continue;
-      if (col === start.col && row === start.row) continue;
-      dots.push({ col, row, isCorner: markEndAsCorner && i === steps });
-    }
-  };
-  if (corner) {
-    walk(start, corner, true);
-    walk(corner, end, false);
-  } else {
-    walk(start, end, false);
-  }
-  return dots;
-}
-
-function buildSvgPath(
-  start: { col: number; row: number },
-  corner: { col: number; row: number } | null,
-  end: { col: number; row: number }
-): string {
-  const sx = start.col * 100 + 50;
-  const sy = start.row * 100 + 50;
-  const ex = end.col * 100 + 50;
-  const ey = end.row * 100 + 50;
-  if (!corner) {
-    return `M ${sx} ${sy} L ${ex} ${ey}`;
-  }
-  const cx = corner.col * 100 + 50;
-  const cy = corner.row * 100 + 50;
-  const r = 34; // smooth rounded 90-degree bend inside the corner square
-  const d1x = Math.sign(cx - sx);
-  const d1y = Math.sign(cy - sy);
-  const d2x = Math.sign(ex - cx);
-  const d2y = Math.sign(ey - cy);
-  const p1x = cx - d1x * r;
-  const p1y = cy - d1y * r;
-  const p2x = cx + d2x * r;
-  const p2y = cy + d2y * r;
-  return `M ${sx} ${sy} L ${p1x} ${p1y} Q ${cx} ${cy} ${p2x} ${p2y} L ${ex} ${ey}`;
+  return { start, corner: null as { col: number; row: number } | null, end };
 }
 
 function easeInOutCubic(t: number): number {
@@ -118,7 +67,7 @@ function sampleFlightPos(
       row: start.row + (end.row - start.row) * clamped,
     };
   }
-  // L-path: 2-square leg -> rounded 90° corner -> 1-square leg (smooth uniform pacing)
+  // Smooth rounded L-path (long 2-square leg -> rounded 90° corner -> 1-square leg).
   const r = 0.34;
   const d1c = Math.sign(corner.col - start.col);
   const d1r = Math.sign(corner.row - start.row);
@@ -127,7 +76,6 @@ function sampleFlightPos(
   const p1 = { col: corner.col - d1c * r, row: corner.row - d1r * r };
   const p2 = { col: corner.col + d2c * r, row: corner.row + d2r * r };
 
-  // Segment proportions: leg1 (~1.66), arc (~0.53), leg2 (~0.66), total (~2.85)
   const len1 = Math.hypot(p1.col - start.col, p1.row - start.row);
   const lenArc = 0.54;
   const len2 = Math.hypot(end.col - p2.col, end.row - p2.row);
@@ -164,14 +112,11 @@ export function MoveFlightOverlay({
   onFlightDone,
 }: MoveFlightOverlayProps) {
   const pieceElsRef = useRef(new Map<number, HTMLDivElement>());
-  const haloElsRef = useRef(new Map<number, SVGPathElement>());
-  const lineElsRef = useRef(new Map<number, SVGPathElement>());
-  const trailGroupElsRef = useRef(new Map<number, SVGGElement>());
   const captureElsRef = useRef(new Map<number, HTMLDivElement>());
   const landedSetRef = useRef(new Set<number>());
   const doneSetRef = useRef(new Set<number>());
-
   const flightsRef = useRef<FlightItem[]>(flights);
+
   useEffect(() => {
     flightsRef.current = flights;
   }, [flights]);
@@ -196,40 +141,16 @@ export function MoveFlightOverlay({
         if (doneSetRef.current.has(f.key)) continue;
         const t0 = startMap.get(f.key) ?? now;
         const elapsed = now - t0;
-        const total = f.durationMs + f.holdMs;
 
         const { start, corner, end } = buildWaypoints(f.from, f.to, orientation, f.isKnight);
         const normMove = f.durationMs > 0 ? Math.min(1, elapsed / f.durationMs) : 1;
 
-        // Phase 1 (0 -> 0.22): path ribbon draws cleanly ahead of the piece
-        const drawProgress = Math.min(1, normMove / 0.24);
-        const dashOff = String(1 - easeInOutCubic(drawProgress));
-        const haloEl = haloElsRef.current.get(f.key);
-        const lineEl = lineElsRef.current.get(f.key);
-        if (haloEl) haloEl.style.strokeDashoffset = dashOff;
-        if (lineEl) lineEl.style.strokeDashoffset = dashOff;
-
-        // Trail opacity: bright during flight, softly fades out after landing
-        const trailGroup = trailGroupElsRef.current.get(f.key);
-        if (trailGroup) {
-          if (elapsed <= f.durationMs) {
-            trailGroup.style.opacity = "1";
-          } else {
-            const fade = f.holdMs > 0 ? 1 - Math.min(1, (elapsed - f.durationMs) / f.holdMs) : 0;
-            trailGroup.style.opacity = String(fade);
-          }
-        }
-
-        // Phase 2 (0.14 -> 0.88): piece lifts, rides the exact path on top of all pieces, lands
-        const moveStart = 0.14;
-        const moveEnd = 0.88;
-        const rawU = (normMove - moveStart) / (moveEnd - moveStart);
-        const u = easeInOutCubic(Math.max(0, Math.min(1, rawU)));
+        // Smooth lift & glide along exact path (straight or rounded L-shape for knights) — no arrows!
+        const u = easeInOutCubic(normMove);
         const pos = sampleFlightPos(start, corner, end, u);
 
-        // Realistic vertical lift arc & shadow scale peaking mid-flight
-        const liftSin = Math.sin(Math.min(1, normMove) * Math.PI);
-        const peakScale = f.isKnight ? 0.22 : 0.11;
+        const liftSin = Math.sin(normMove * Math.PI);
+        const peakScale = f.isKnight ? 0.2 : 0.1;
         const peakLiftPct = f.isKnight ? 14 : 6;
         const scale = normMove >= 1 ? 1 : 1 + liftSin * peakScale;
         const liftY = normMove >= 1 ? 0 : -liftSin * peakLiftPct;
@@ -244,32 +165,33 @@ export function MoveFlightOverlay({
             pieceEl.style.transform = `translate3d(${pos.col * 100}%, ${pos.row * 100 + liftY}%, 0) scale(${scale.toFixed(3)})`;
             pieceEl.style.filter = `drop-shadow(0 ${shadowY}px ${shadowBlur}px rgba(0,0,0,${shadowAlpha}))`;
           } else {
-            // Landed cleanly — resting layer at exact pixel takes over seamlessly.
             pieceEl.style.opacity = "0";
           }
         }
 
-        // Captured piece stays visible until impact (~76% progress), then fades fast
+        // Captured piece remains intact until attacker reaches ~74% of its move, then fades cleanly.
         const capEl = captureElsRef.current.get(f.key);
-        if (capEl) {
+        if (capEl && f.capturedSq) {
+          const capPos = sqToCoords(f.capturedSq, orientation);
           if (normMove < 0.74) {
             capEl.style.opacity = "1";
-            capEl.style.transform = `translate3d(${sqToCoords(f.capturedSq!, orientation).col * 100}%, ${sqToCoords(f.capturedSq!, orientation).row * 100}%, 0) scale(1)`;
+            capEl.style.transform = `translate3d(${capPos.col * 100}%, ${capPos.row * 100}%, 0) scale(1)`;
           } else {
-            const ct = Math.min(1, (normMove - 0.74) / 0.22);
+            const ct = Math.min(1, (normMove - 0.74) / 0.24);
             capEl.style.opacity = String(Math.max(0, 1 - ct));
-            capEl.style.transform = `translate3d(${sqToCoords(f.capturedSq!, orientation).col * 100}%, ${sqToCoords(f.capturedSq!, orientation).row * 100}%, 0) scale(${(1 - ct * 0.22).toFixed(3)})`;
+            capEl.style.transform = `translate3d(${capPos.col * 100}%, ${capPos.row * 100}%, 0) scale(${(1 - ct * 0.22).toFixed(3)})`;
           }
         }
 
-        if (elapsed >= f.durationMs && !landedSetRef.current.has(f.key)) {
-          landedSetRef.current.add(f.key);
-          onFlightLanded(f.key);
-        }
-
-        if (elapsed >= total) {
-          doneSetRef.current.add(f.key);
-          onFlightDone(f.key);
+        if (elapsed >= f.durationMs) {
+          if (!landedSetRef.current.has(f.key)) {
+            landedSetRef.current.add(f.key);
+            onFlightLanded(f.key);
+          }
+          if (!doneSetRef.current.has(f.key)) {
+            doneSetRef.current.add(f.key);
+            onFlightDone(f.key);
+          }
         } else {
           anyRunning = true;
         }
@@ -293,7 +215,7 @@ export function MoveFlightOverlay({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 z-[60] overflow-visible"
     >
-      {/* Delayed Captured Piece Layer (stays intact until attacker impacts!) */}
+      {/* Delayed Captured Piece Layer */}
       {flights.map((f) => {
         if (!f.isCapture || !f.capturedSq || !f.capturedCode) return null;
         const capPos = sqToCoords(f.capturedSq, orientation);
@@ -315,98 +237,7 @@ export function MoveFlightOverlay({
         );
       })}
 
-      {/* Unclipped Top-Layer Glowing Path Ribbon & Step Dots */}
-      <svg
-        viewBox="0 0 800 800"
-        className="absolute inset-0 z-[60] h-full w-full overflow-visible"
-      >
-        {flights.map((f) => {
-          const { start, corner, end } = buildWaypoints(f.from, f.to, orientation, f.isKnight);
-          const d = buildSvgPath(start, corner, end);
-          const dots = buildStepDots(start, corner, end);
-          const accent = f.isCapture ? "#f59e0b" : "#10b981";
-          const sx = start.col * 100 + 50;
-          const sy = start.row * 100 + 50;
-          const ex = end.col * 100 + 50;
-          const ey = end.row * 100 + 50;
-
-          return (
-            <g
-              key={`trail-${f.key}`}
-              ref={(el) => {
-                if (el) trailGroupElsRef.current.set(f.key, el);
-                else trailGroupElsRef.current.delete(f.key);
-              }}
-            >
-              {/* Origin halo ring */}
-              <circle
-                cx={sx}
-                cy={sy}
-                r="28"
-                fill="none"
-                stroke={accent}
-                strokeOpacity="0.65"
-                strokeWidth="7"
-              />
-              {/* Dark outer contrast halo so path pops on BOTH light and dark squares */}
-              <path
-                ref={(el) => {
-                  if (el) haloElsRef.current.set(f.key, el);
-                  else haloElsRef.current.delete(f.key);
-                }}
-                d={d}
-                fill="none"
-                pathLength={1}
-                stroke="rgba(11, 16, 25, 0.52)"
-                strokeWidth="20"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ strokeDasharray: 1, strokeDashoffset: 1 }}
-              />
-              {/* Vibrant inner path line */}
-              <path
-                ref={(el) => {
-                  if (el) lineElsRef.current.set(f.key, el);
-                  else lineElsRef.current.delete(f.key);
-                }}
-                d={d}
-                fill="none"
-                pathLength={1}
-                stroke={accent}
-                strokeWidth="10"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeOpacity="0.95"
-                style={{ strokeDasharray: 1, strokeDashoffset: 1 }}
-              />
-              {/* Intermediate stepping dots (highlights knight 90° turn square clearly!) */}
-              {dots.map((dot, idx) => (
-                <circle
-                  key={`${dot.col}-${dot.row}-${idx}`}
-                  cx={dot.col * 100 + 50}
-                  cy={dot.row * 100 + 50}
-                  r={dot.isCorner ? 13 : 8}
-                  fill="#ffffff"
-                  stroke={accent}
-                  strokeWidth={dot.isCorner ? 5 : 4}
-                />
-              ))}
-              {/* Destination landing ring target */}
-              <circle
-                cx={ex}
-                cy={ey}
-                r={f.isCapture ? 41 : 36}
-                fill="none"
-                stroke={accent}
-                strokeWidth="5"
-                strokeOpacity="0.72"
-              />
-            </g>
-          );
-        })}
-      </svg>
-
-      {/* Top-Most Flying Piece Layer (rides ABOVE every other piece & path!) */}
+      {/* Unclipped Top-Most Moving Piece Layer (no arrows or path lines) */}
       {flights.map((f) => {
         const start = sqToCoords(f.from, orientation);
         return (
