@@ -42,9 +42,13 @@ export interface BotProgressEntry {
 
 export interface CoachPrefs {
   coachId: string;
-  level: "casual" | "balanced" | "challenging";
+  level: "casual" | "balanced" | "challenging" | "legend";
   voiceEnabled: boolean;
   speechRate: number;
+  voiceEngine?: "auto" | "neural" | "system";
+  verbosity?: "every" | "key";
+  pauseOnBlunder?: boolean;
+  systemVoiceName?: string | null;
 }
 
 export interface UserProfile {

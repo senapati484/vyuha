@@ -675,7 +675,16 @@ export async function markAllNotificationsRead(
 
 export async function saveCoachPrefs(
   uid: string,
-  prefs: { coachId: string; level: "casual" | "balanced" | "challenging"; voiceEnabled: boolean; speechRate: number }
+  prefs: {
+    coachId: string;
+    level: "casual" | "balanced" | "challenging" | "legend";
+    voiceEnabled: boolean;
+    speechRate: number;
+    voiceEngine?: "auto" | "neural" | "system";
+    verbosity?: "every" | "key";
+    pauseOnBlunder?: boolean;
+    systemVoiceName?: string | null;
+  }
 ): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb) return;

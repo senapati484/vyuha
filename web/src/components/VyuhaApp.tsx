@@ -51,8 +51,22 @@ import { EvalBar } from "./EvalBar";
 import { EvalChart } from "./EvalChart";
 import { NewGameModal, TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { SavedGameListItem, SavedGamesModal } from "./SavedGamesModal";
-import { COACH_LEVELS, CoachLevel, CoachProfile, VYUHA_COACHES } from "@/data/coaches";
-import { webSpeechProvider } from "@/lib/coachVoice";
+import {
+  COACH_LEVELS,
+  CoachLevel,
+  CoachProfile,
+  CoachVerbosity,
+  VoiceEngineMode,
+  VYUHA_COACHES,
+} from "@/data/coaches";
+import { coachVoiceEngine, webSpeechProvider } from "@/lib/coachVoice";
+import {
+  buildCoachReplyNote,
+  buildPlayerMoveFeedback,
+  CoachFeedback,
+  uciToSan,
+} from "@/lib/coachCommentary";
+import { pickLegendOpeningMove } from "@/lib/coachStyle";
 import {
   fetchGameArchive,
   loadLocalBotProgress,
@@ -295,9 +309,17 @@ export function VyuhaApp() {
   const [coachLevel, setCoachLevel] = useState<CoachLevel>("balanced");
   const [coachColor, setCoachColor] = useState<"w" | "b" | "random">("w");
   const [coachVoiceEnabled, setCoachVoiceEnabled] = useState(true);
+  const [coachVoiceEngineMode, setCoachVoiceEngineMode] = useState<VoiceEngineMode>("auto");
+  const [coachVerbosity, setCoachVerbosity] = useState<CoachVerbosity>("every");
+  const [coachPauseOnBlunder, setCoachPauseOnBlunder] = useState(true);
+  const [coachSpeechRate, setCoachSpeechRate] = useState(1.0);
+  const [coachSystemVoice, setCoachSystemVoice] = useState<string | null>(null);
   const [coachSpeaking, setCoachSpeaking] = useState(false);
   const [coachModeActive, setCoachModeActive] = useState(false);
   const [coachMessage, setCoachMessage] = useState<string>(VYUHA_COACHES[0].intro);
+  const [coachFeedback, setCoachFeedback] = useState<CoachFeedback | null>(null);
+  const [coachEvalPending, setCoachEvalPending] = useState(false);
+  const [coachPendingTakeback, setCoachPendingTakeback] = useState(false);
   const [showChooseCoach, setShowChooseCoach] = useState(false);
 
   // Social Hub state
@@ -373,7 +395,7 @@ export function VyuhaApp() {
 
   const workerRef = useRef<Worker | null>(null);
   const reqIdRef = useRef(0);
-  const reqPurposeRef = useRef<"bot" | "hint" | "review">("bot");
+  const reqPurposeRef = useRef<"bot" | "hint" | "review" | "coach_after">("bot");
   const reviewStateRef = useRef<{
     active: boolean;
     plyIdx: number;
@@ -383,13 +405,31 @@ export function VyuhaApp() {
     plies: PlyReview[];
   } | null>(null);
   const traceReqIdRef = useRef(0);
-  const tracePurposeRef = useRef<"why" | "coach">("why");
+  const tracePurposeRef = useRef<"why" | "coach" | "coach_before">("why");
   const assistsUsedRef = useRef<{ hints: number; undos: number }>({ hints: 0, undos: 0 });
   const gameStartedAtRef = useRef<number>(0);
   const activeSavedGameIdRef = useRef<string | null>(null);
   const activeSavedOwnerUidRef = useRef<string | null>(null);
   const coachModeActiveRef = useRef(false);
   const coachVoiceEnabledRef = useRef(true);
+  const coachVoiceEngineRef = useRef<VoiceEngineMode>("auto");
+  const coachVerbosityRef = useRef<CoachVerbosity>("every");
+  const coachPauseOnBlunderRef = useRef(true);
+  const coachSpeechRateRef = useRef(1.0);
+  const coachSystemVoiceRef = useRef<string | null>(null);
+  const coachEvalPendingRef = useRef(false);
+  const coachPendingTakebackRef = useRef(false);
+  const coachFeedbackIdRef = useRef(0);
+  const coachEvalRef = useRef<{
+    id: number;
+    ply: number;
+    fenBefore: string;
+    fenAfter: string;
+    moveUci: string;
+    moveSan: string;
+    uciHistoryAfter: string[];
+    beforeTrace: ReasoningTrace | null;
+  } | null>(null);
   const selectedCoachRef = useRef<CoachProfile>(VYUHA_COACHES[0]);
   const coachLevelRef = useRef<CoachLevel>("balanced");
   const coachPrefsHydratedRef = useRef<string | null>(null);
@@ -466,6 +506,27 @@ export function VyuhaApp() {
     coachVoiceEnabledRef.current = coachVoiceEnabled;
   }, [coachVoiceEnabled]);
   useEffect(() => {
+    coachVoiceEngineRef.current = coachVoiceEngineMode;
+  }, [coachVoiceEngineMode]);
+  useEffect(() => {
+    coachVerbosityRef.current = coachVerbosity;
+  }, [coachVerbosity]);
+  useEffect(() => {
+    coachPauseOnBlunderRef.current = coachPauseOnBlunder;
+  }, [coachPauseOnBlunder]);
+  useEffect(() => {
+    coachSpeechRateRef.current = coachSpeechRate;
+  }, [coachSpeechRate]);
+  useEffect(() => {
+    coachSystemVoiceRef.current = coachSystemVoice;
+  }, [coachSystemVoice]);
+  useEffect(() => {
+    coachEvalPendingRef.current = coachEvalPending;
+  }, [coachEvalPending]);
+  useEffect(() => {
+    coachPendingTakebackRef.current = coachPendingTakeback;
+  }, [coachPendingTakeback]);
+  useEffect(() => {
     selectedCoachRef.current = selectedCoach;
   }, [selectedCoach]);
   useEffect(() => {
@@ -492,7 +553,10 @@ export function VyuhaApp() {
       const target = coachOverride ?? selectedCoachRef.current;
       setCoachMessage(text);
       if (!force && !coachVoiceEnabledRef.current) return;
-      webSpeechProvider.speak(text, target, {
+      coachVoiceEngine.speak(text, target, {
+        engine: coachVoiceEngineRef.current,
+        rateMultiplier: coachSpeechRateRef.current,
+        overrideVoiceName: coachSystemVoiceRef.current,
         onStart: () => setCoachSpeaking(true),
         onEnd: () => setCoachSpeaking(false),
       });
@@ -807,6 +871,33 @@ export function VyuhaApp() {
 
       if (isBot) {
         setThinking(false);
+        if (coachModeActiveRef.current && !c.isGameOver() && !coachPendingTakebackRef.current) {
+          const curCoach = selectedCoachRef.current;
+          const opInfo = nextUci.length <= 10 ? lookupOpening(nextUci) : null;
+          const replyNote = buildCoachReplyNote({
+            id: ++coachFeedbackIdRef.current,
+            coach: curCoach,
+            ply: nextUci.length,
+            fenBefore: fens[fens.length - 1],
+            moveUci: `${from}${to}${promotion ?? ""}`,
+            moveSan: res.san,
+            openingName: opInfo?.name ?? null,
+          });
+          setCoachFeedback(replyNote);
+          setCoachMessage(replyNote.text);
+          if (
+            coachVoiceEnabledRef.current &&
+            (coachVerbosityRef.current === "every" || c.inCheck() || Boolean(opInfo && nextUci.length <= 4))
+          ) {
+            coachVoiceEngine.speak(replyNote.text, curCoach, {
+              engine: coachVoiceEngineRef.current,
+              rateMultiplier: coachSpeechRateRef.current,
+              overrideVoiceName: coachSystemVoiceRef.current,
+              onStart: () => setCoachSpeaking(true),
+              onEnd: () => setCoachSpeaking(false),
+            });
+          }
+        }
         const queued = premoveRef.current;
         if (queued && !c.isGameOver()) {
           if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
@@ -860,12 +951,27 @@ export function VyuhaApp() {
           setTrace(msg.trace);
           setTraceLoading(false);
           if (activeTabRef.current !== "why") setHasUnreadTrace(true);
-          if (tracePurposeRef.current === "coach" && coachModeActiveRef.current) {
+          if (tracePurposeRef.current === "coach_before" && coachModeActiveRef.current && coachEvalRef.current) {
+            tracePurposeRef.current = "why";
+            coachEvalRef.current.beforeTrace = msg.trace;
+            reqIdRef.current += 1;
+            reqPurposeRef.current = "coach_after";
+            worker.postMessage({
+              type: "go",
+              reqId: reqIdRef.current,
+              fen: startFenRef.current,
+              moves: coachEvalRef.current.uciHistoryAfter,
+              maxDepth: 4,
+              maxNodes: 12000,
+              thinkMs: 140,
+            });
+          } else if (tracePurposeRef.current === "coach" && coachModeActiveRef.current) {
             tracePurposeRef.current = "why";
             const threatText = msg.trace.threats?.[0]?.description;
+            const curSan = sanMovesRef.current[sanMovesRef.current.length - 1] ?? "that move";
             const spoken = threatText
-              ? `${msg.trace.summary} Watch out: ${threatText}`
-              : msg.trace.summary;
+              ? `After ${curSan}, ${threatText}`
+              : `${curSan} focuses on ${msg.trace.planLabel.toLowerCase()}.`;
             speakCoach(spoken);
           }
         }
@@ -875,6 +981,76 @@ export function VyuhaApp() {
         if (msg.reqId !== reqIdRef.current) return;
         setThinking(false);
         const bm = msg.bestMove;
+
+        // Live Coach post-move evaluation: grade user move, offer Take Back on mistakes/blunders.
+        if (reqPurposeRef.current === "coach_after" && coachModeActiveRef.current) {
+          reqPurposeRef.current = "bot";
+          const pending = coachEvalRef.current;
+          coachEvalRef.current = null;
+          if (!pending) {
+            setCoachEvalPending(false);
+            return;
+          }
+          const afterTraceShim: ReasoningTrace = {
+            bestMove: bm && bm !== "0000" ? bm : "",
+            score: msg.score,
+            mate: msg.mate,
+            planLabel: "",
+            topLines: bm && bm !== "0000" ? [{ move: bm, score: msg.score }] : [],
+            threats: [],
+            evalDelta: {
+              material: 0,
+              pst: 0,
+              passedPawns: 0,
+              pawnStructure: 0,
+              bishopPair: 0,
+              rookFiles: 0,
+              mobility: 0,
+              kingSafety: 0,
+              total: 0,
+            },
+            summary: "",
+          };
+          const curCoach = selectedCoachRef.current;
+          const fb = buildPlayerMoveFeedback({
+            id: pending.id,
+            coach: curCoach,
+            ply: pending.ply,
+            uciHistoryAfter: pending.uciHistoryAfter,
+            fenBefore: pending.fenBefore,
+            fenAfter: pending.fenAfter,
+            moveUci: pending.moveUci,
+            moveSan: pending.moveSan,
+            beforeTrace: pending.beforeTrace,
+            afterTrace: afterTraceShim,
+          });
+          setCoachFeedback(fb);
+          setCoachMessage(fb.text);
+          const shouldSpeak =
+            coachVoiceEnabledRef.current &&
+            (coachVerbosityRef.current === "every" ||
+              fb.verdict === "blunder" ||
+              fb.verdict === "mistake" ||
+              fb.verdict === "great" ||
+              fb.verdict === "book");
+          if (shouldSpeak) {
+            coachVoiceEngine.speak(fb.text, curCoach, {
+              engine: coachVoiceEngineRef.current,
+              rateMultiplier: coachSpeechRateRef.current,
+              overrideVoiceName: coachSystemVoiceRef.current,
+              onStart: () => setCoachSpeaking(true),
+              onEnd: () => setCoachSpeaking(false),
+            });
+          }
+          if (coachPauseOnBlunderRef.current && fb.suggestTakeback && fb.canRetry) {
+            setCoachPendingTakeback(true);
+            setCoachEvalPending(false);
+          } else {
+            setCoachPendingTakeback(false);
+            setCoachEvalPending(false);
+          }
+          return;
+        }
 
         // Handle game review BEFORE the "0000" guard so stalemate/checkmate final plies complete cleanly.
         if (reqPurposeRef.current === "review" && reviewStateRef.current?.active) {
@@ -1000,9 +1176,11 @@ export function VyuhaApp() {
           const from = bm.slice(0, 2);
           const to = bm.slice(2, 4);
           setHintArrow({ from, to, color: "#10b981" });
-          flashToast(`Hint: ${bm}`);
+          const curFen = fensRef.current[fensRef.current.length - 1] ?? "startpos";
+          const sanHint = uciToSan(curFen, bm) ?? bm;
+          flashToast(`Hint: ${sanHint}`);
           if (coachModeActiveRef.current) {
-            speakCoach(`Take a look at ${from} to ${to}.`);
+            speakCoach(`Take a look at ${sanHint} — it activates your position nicely.`);
           }
         } else {
           const preMoves = [...uciMovesRef.current];
@@ -1070,19 +1248,52 @@ export function VyuhaApp() {
     };
   }, [flashToast, speakCoach]);
 
-  // Trigger bot move on bot's turn (bot mode only).
+  // Trigger bot / coach move on bot's turn (paused while Coach evaluates or awaits Take Back).
   useEffect(() => {
     if (isOnlineMode) return;
     if (!engineReady || !isGameActive) return;
     if (chessNow.turn() === playerColor) return;
+    if (coachModeActive && (coachEvalPending || coachPendingTakeback)) return;
     const worker = workerRef.current;
     if (!worker) return;
+
+    // Signature opening repertoire for Legend Coaches (in both Coach Mode & Play Bots!)
+    const legendId = coachModeActive
+      ? selectedCoach.id
+      : bot.id.startsWith("legend_")
+      ? bot.id.slice("legend_".length)
+      : null;
+    const curAdaptive = adaptiveRef.current;
+    const activeElo = curAdaptive.enabled ? curAdaptive.currentElo : bot.elo;
+    if (legendId && activeElo >= 1100 && uciMoves.length < 10) {
+      const bookPick = pickLegendOpeningMove(
+        legendId,
+        chessNow.fen(),
+        uciMoves,
+        uciMoves.length + legendId.charCodeAt(0)
+      );
+      if (bookPick) {
+        const from = bookPick.uci.slice(0, 2);
+        const to = bookPick.uci.slice(2, 4);
+        const promo = bookPick.uci.length > 4 ? bookPick.uci[4] : undefined;
+        const waitMs = animModeRef.current === "off" ? 0 : 420;
+        if (botDelayTimerRef.current !== null) window.clearTimeout(botDelayTimerRef.current);
+        botDelayTimerRef.current = window.setTimeout(() => {
+          botDelayTimerRef.current = null;
+          applyRef.current?.(from, to, promo, true);
+        }, waitMs);
+        return () => {
+          if (botDelayTimerRef.current !== null) {
+            window.clearTimeout(botDelayTimerRef.current);
+            botDelayTimerRef.current = null;
+          }
+        };
+      }
+    }
 
     reqIdRef.current += 1;
     reqPurposeRef.current = "bot";
     setThinking(true);
-    const curAdaptive = adaptiveRef.current;
-    const activeElo = curAdaptive.enabled ? curAdaptive.currentElo : bot.elo;
     const activeKnobs = curAdaptive.enabled ? knobsForAdaptiveElo(activeElo) : bot;
     worker.postMessage({
       type: "go",
@@ -1097,7 +1308,20 @@ export function VyuhaApp() {
       tempCp: activeKnobs.tempCp,
       mistakeElo: activeElo < 1900 ? activeElo : 0,
     });
-  }, [isOnlineMode, engineReady, isGameActive, chessNow, playerColor, startFen, uciMoves, bot]);
+  }, [
+    isOnlineMode,
+    engineReady,
+    isGameActive,
+    chessNow,
+    playerColor,
+    startFen,
+    uciMoves,
+    bot,
+    coachModeActive,
+    selectedCoach.id,
+    coachEvalPending,
+    coachPendingTakeback,
+  ]);
 
   // Firebase Auth & User Profile subscription.
   useEffect(() => {
@@ -1188,6 +1412,21 @@ export function VyuhaApp() {
       if (typeof profile.coachPrefs?.voiceEnabled === "boolean") {
         setCoachVoiceEnabled(profile.coachPrefs.voiceEnabled);
       }
+      if (profile.coachPrefs?.voiceEngine) {
+        setCoachVoiceEngineMode(profile.coachPrefs.voiceEngine);
+      }
+      if (profile.coachPrefs?.verbosity) {
+        setCoachVerbosity(profile.coachPrefs.verbosity);
+      }
+      if (typeof profile.coachPrefs?.pauseOnBlunder === "boolean") {
+        setCoachPauseOnBlunder(profile.coachPrefs.pauseOnBlunder);
+      }
+      if (typeof profile.coachPrefs?.speechRate === "number") {
+        setCoachSpeechRate(profile.coachPrefs.speechRate);
+      }
+      if (typeof profile.coachPrefs?.systemVoiceName === "string") {
+        setCoachSystemVoice(profile.coachPrefs.systemVoiceName);
+      }
     });
   }, [profile?.uid, profile?.coachPrefs]);
 
@@ -1202,6 +1441,8 @@ export function VyuhaApp() {
     }
     reqIdRef.current += 1;
     reviewStateRef.current = null;
+    coachEvalRef.current = null;
+    setCoachEvalPending(false);
     setReviewProgress(null);
     setPremove(null);
     workerRef.current?.postMessage({ type: "stop" });
@@ -1497,6 +1738,10 @@ export function VyuhaApp() {
       setMainView("board");
       setAdaptive(createAdaptiveState(enableAdaptive && !asCoach, chosenBot.elo));
       setShowNewGame(false);
+      setCoachFeedback(null);
+      setCoachPendingTakeback(false);
+      setCoachEvalPending(false);
+      coachEvalRef.current = null;
       if (asCoach) {
         setCoachModeActive(true);
         setRightMode("game");
@@ -1533,11 +1778,37 @@ export function VyuhaApp() {
         return true;
       }
       const prevMoves = [...uciMoves];
+      const fenBeforeMove = fens[prevMoves.length] ?? chessNow.fen();
       const ok = applyMoveToState(from, to, promotion, false);
       if (ok && coachModeActiveRef.current && workerRef.current) {
         const playedUci = `${from}${to}${promotion ?? ""}`;
+        let playedSan = playedUci;
+        let fenAfterMove = fenBeforeMove;
+        try {
+          const check = new Chess(fenBeforeMove);
+          const mv = check.move({ from, to, promotion: promotion || undefined });
+          if (mv) {
+            playedSan = mv.san;
+            fenAfterMove = check.fen();
+          }
+        } catch {
+          // ignore
+        }
+        const uciAfter = [...prevMoves, playedUci];
+        coachEvalRef.current = {
+          id: ++coachFeedbackIdRef.current,
+          ply: uciAfter.length,
+          fenBefore: fenBeforeMove,
+          fenAfter: fenAfterMove,
+          moveUci: playedUci,
+          moveSan: playedSan,
+          uciHistoryAfter: uciAfter,
+          beforeTrace: null,
+        };
+        setCoachPendingTakeback(false);
+        setCoachEvalPending(true);
         traceReqIdRef.current += 1;
-        tracePurposeRef.current = "coach";
+        tracePurposeRef.current = "coach_before";
         setTraceLoading(true);
         workerRef.current.postMessage({
           type: "explain",
@@ -1550,7 +1821,7 @@ export function VyuhaApp() {
       }
       return ok;
     },
-    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState, uciMoves, startFen]
+    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState, uciMoves, fens, startFen]
   );
 
   const handleTakeback = useCallback(() => {
@@ -1567,8 +1838,13 @@ export function VyuhaApp() {
     setShowResultBanner(false);
     setHintArrow(null);
     setReview(null);
+    setCoachPendingTakeback(false);
+    setCoachEvalPending(false);
+    setCoachFeedback(null);
+    coachEvalRef.current = null;
     if (coachModeActiveRef.current) {
-      speakCoach("Good habit — take another look and try a stronger move.");
+      const pool = selectedCoachRef.current.phrases.takebackEncouragement;
+      speakCoach(pool[uciMoves.length % pool.length]);
     }
   }, [isOnlineFairPlayLock, uciMoves, sanMoves, fens, chessNow, playerColor, stopSearch, speakCoach]);
 
@@ -1784,13 +2060,31 @@ export function VyuhaApp() {
   );
 
   const persistCoachPrefs = useCallback(
-    (nextCoach: CoachProfile, nextLevel: CoachLevel, nextVoice: boolean) => {
+    (
+      nextCoach: CoachProfile,
+      nextLevel: CoachLevel,
+      nextVoice: boolean,
+      extras?: {
+        voiceEngine?: VoiceEngineMode;
+        verbosity?: CoachVerbosity;
+        pauseOnBlunder?: boolean;
+        speechRate?: number;
+        systemVoiceName?: string | null;
+      }
+    ) => {
       if (!profileRef.current) return;
       void saveCoachPrefs(profileRef.current.uid, {
         coachId: nextCoach.id,
         level: nextLevel,
         voiceEnabled: nextVoice,
-        speechRate: 1.0,
+        speechRate: extras?.speechRate ?? coachSpeechRateRef.current,
+        voiceEngine: extras?.voiceEngine ?? coachVoiceEngineRef.current,
+        verbosity: extras?.verbosity ?? coachVerbosityRef.current,
+        pauseOnBlunder: extras?.pauseOnBlunder ?? coachPauseOnBlunderRef.current,
+        systemVoiceName:
+          extras && "systemVoiceName" in extras
+            ? extras.systemVoiceName
+            : coachSystemVoiceRef.current,
       });
     },
     []
@@ -2152,7 +2446,7 @@ export function VyuhaApp() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {isBot && prefs.botBanter && botSpeech && !zenMode && (
+          {isBot && !coachModeActive && prefs.botBanter && botSpeech && !zenMode && (
             <button
               type="button"
               onClick={() => setBotSpeech(null)}
@@ -2646,13 +2940,16 @@ export function VyuhaApp() {
                 level={coachLevel}
                 color={coachColor}
                 voiceEnabled={coachVoiceEnabled}
+                voiceEngine={coachVoiceEngineMode}
+                verbosity={coachVerbosity}
+                pauseOnBlunder={coachPauseOnBlunder}
                 speaking={coachSpeaking}
                 active={coachModeActive}
                 message={coachMessage}
                 pieceSet={prefs.pieceSet}
                 canRetry={uciMoves.length > 0 && !isOnlineFairPlayLock}
                 onBack={() => {
-                  webSpeechProvider.stop();
+                  coachVoiceEngine.stop();
                   setRightMode(moveRows.length > 0 ? "game" : "hub");
                 }}
                 onOpenPicker={() => setShowChooseCoach(true)}
@@ -2664,8 +2961,27 @@ export function VyuhaApp() {
                 onToggleVoice={() => {
                   const next = !coachVoiceEnabled;
                   setCoachVoiceEnabled(next);
-                  if (!next) webSpeechProvider.stop();
+                  if (!next) coachVoiceEngine.stop();
                   persistCoachPrefs(selectedCoach, coachLevel, next);
+                }}
+                onVoiceEngine={(mode) => {
+                  setCoachVoiceEngineMode(mode);
+                  if (mode === "neural") coachVoiceEngine.warmupNeural();
+                  persistCoachPrefs(selectedCoach, coachLevel, coachVoiceEnabled, {
+                    voiceEngine: mode,
+                  });
+                }}
+                onVerbosity={(v) => {
+                  setCoachVerbosity(v);
+                  persistCoachPrefs(selectedCoach, coachLevel, coachVoiceEnabled, {
+                    verbosity: v,
+                  });
+                }}
+                onPauseOnBlunder={(v) => {
+                  setCoachPauseOnBlunder(v);
+                  persistCoachPrefs(selectedCoach, coachLevel, coachVoiceEnabled, {
+                    pauseOnBlunder: v,
+                  });
                 }}
                 onReplayVoice={() => speakCoach(coachMessage, selectedCoach, true)}
                 onStart={() =>
@@ -2801,61 +3117,144 @@ export function VyuhaApp() {
               />
             )}
 
-            {/* Compact Live Coach Voice Banner (never hides move list or clips!) */}
+            {/* Interactive Live Coach Voice Banner (move verdict + Take Back / Show Better / Threat) */}
             {!isOnlineMode && coachModeActive && (
-              <div className="anim-panel-reveal flex items-start gap-2.5 rounded-xl bg-[var(--surface-subtle)]/85 p-2.5 ring-1 ring-[var(--border-hairline)]">
-                <button
-                  type="button"
-                  onClick={() => setShowChooseCoach(true)}
-                  title="Switch coach"
-                  className="shrink-0 transition-transform hover:scale-105"
-                >
-                  <CharacterAvatar
-                    seed={selectedCoach.id}
-                    accent={selectedCoach.accent}
-                    skin={selectedCoach.skin}
-                    hair={selectedCoach.hair}
-                    outfit={selectedCoach.outfit}
-                    glasses={selectedCoach.glasses}
-                    beard={selectedCoach.beard}
-                    size="sm"
-                    className={coachSpeaking ? "ring-2 ring-emerald-400" : ""}
-                  />
-                </button>
-                <div className="min-w-0 flex-1 text-[11px] leading-snug">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold">{selectedCoach.name}</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => speakCoach(coachMessage, selectedCoach, true)}
-                        className="font-mono text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                      >
-                        Replay
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={coachVoiceEnabled ? "Mute coach" : "Unmute coach"}
-                        onClick={() => {
-                          const next = !coachVoiceEnabled;
-                          setCoachVoiceEnabled(next);
-                          if (!next) webSpeechProvider.stop();
-                          persistCoachPrefs(selectedCoach, coachLevel, next);
-                        }}
-                        className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                      >
-                        {coachVoiceEnabled ? (
-                          <Volume2 className={`h-3.5 w-3.5 ${coachSpeaking ? "animate-pulse text-emerald-500" : ""}`} />
-                        ) : (
-                          <VolumeX className="h-3.5 w-3.5" />
+              <div className="anim-panel-reveal space-y-2 rounded-xl bg-[var(--surface-subtle)]/90 p-2.5 ring-1 ring-inset ring-[var(--border-hairline)]">
+                <div className="flex items-start gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowChooseCoach(true)}
+                    title="Switch coach"
+                    className="shrink-0 transition-transform hover:scale-105"
+                  >
+                    <CharacterAvatar
+                      seed={selectedCoach.id}
+                      accent={selectedCoach.accent}
+                      skin={selectedCoach.skin}
+                      hair={selectedCoach.hair}
+                      outfit={selectedCoach.outfit}
+                      glasses={selectedCoach.glasses}
+                      beard={selectedCoach.beard}
+                      size="sm"
+                      className={coachSpeaking ? "ring-2 ring-emerald-400" : ""}
+                    />
+                  </button>
+                  <div className="min-w-0 flex-1 text-[11px] leading-snug">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="font-bold">{selectedCoach.name}</span>
+                        {coachFeedback && !coachFeedback.isReply && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wide ${
+                              coachFeedback.verdict === "blunder"
+                                ? "bg-rose-600 text-white"
+                                : coachFeedback.verdict === "mistake"
+                                ? "bg-orange-500 text-white"
+                                : coachFeedback.verdict === "inaccuracy"
+                                ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+                                : coachFeedback.verdict === "great"
+                                ? "bg-sky-600 text-white"
+                                : coachFeedback.verdict === "book"
+                                ? "bg-amber-700/20 text-amber-900 dark:text-amber-200"
+                                : "bg-emerald-600 text-white"
+                            }`}
+                          >
+                            {coachFeedback.verdict}
+                          </span>
                         )}
-                      </button>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => speakCoach(coachMessage, selectedCoach, true)}
+                          className="font-mono text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                        >
+                          Replay
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={coachVoiceEnabled ? "Mute coach" : "Unmute coach"}
+                          onClick={() => {
+                            const next = !coachVoiceEnabled;
+                            setCoachVoiceEnabled(next);
+                            if (!next) coachVoiceEngine.stop();
+                            persistCoachPrefs(selectedCoach, coachLevel, next);
+                          }}
+                          className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                        >
+                          {coachVoiceEnabled ? (
+                            <Volume2
+                              className={`h-3.5 w-3.5 ${
+                                coachSpeaking ? "animate-pulse text-emerald-500" : ""
+                              }`}
+                            />
+                          ) : (
+                            <VolumeX className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
                     </div>
+                    <p className="mt-0.5 line-clamp-3 text-slate-700 dark:text-slate-200">
+                      {coachEvalPending ? "Checking your move…" : coachMessage}
+                    </p>
                   </div>
-                  <p className="mt-0.5 line-clamp-2 text-slate-700 dark:text-slate-200">
-                    {coachMessage}
-                  </p>
                 </div>
+
+                {!coachEvalPending && coachFeedback && !coachFeedback.isReply && (coachPendingTakeback || coachFeedback.betterMoveUci || coachFeedback.threatReplyUci) && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {coachPendingTakeback && (
+                      <button
+                        type="button"
+                        onClick={handleTakeback}
+                        className="btn-tactile rounded-md bg-emerald-600 px-2 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-500"
+                      >
+                        Take Back
+                      </button>
+                    )}
+                    {coachFeedback.betterMoveUci && coachFeedback.betterMoveSan && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const u = coachFeedback.betterMoveUci!;
+                          setHintArrow({ from: u.slice(0, 2), to: u.slice(2, 4), color: "#10b981" });
+                          flashToast(
+                            coachPendingTakeback
+                              ? `Take back first to play ${coachFeedback.betterMoveSan}`
+                              : `Better idea: ${coachFeedback.betterMoveSan}`
+                          );
+                        }}
+                        className="btn-tactile rounded-md bg-emerald-500/12 px-2 py-1 text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        Show {coachFeedback.betterMoveSan}
+                      </button>
+                    )}
+                    {coachPendingTakeback && coachFeedback.threatReplyUci && coachFeedback.threatReplySan && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const u = coachFeedback.threatReplyUci!;
+                          setHintArrow({ from: u.slice(0, 2), to: u.slice(2, 4), color: "#f43f5e" });
+                          flashToast(`Watch threat: ${coachFeedback.threatReplySan}`);
+                        }}
+                        className="btn-tactile rounded-md bg-rose-500/12 px-2 py-1 text-[10.5px] font-semibold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
+                      >
+                        Threat: {coachFeedback.threatReplySan}
+                      </button>
+                    )}
+                    {coachPendingTakeback && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHintArrow(null);
+                          setCoachPendingTakeback(false);
+                        }}
+                        className="btn-tactile ml-auto rounded-md bg-black/5 px-2 py-1 text-[10.5px] font-semibold text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-300"
+                      >
+                        Keep Playing
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -3501,15 +3900,37 @@ export function VyuhaApp() {
           open={showChooseCoach}
           selectedId={selectedCoach.id}
           voiceEnabled={coachVoiceEnabled}
+          voiceEngine={coachVoiceEngineMode}
+          speechRate={coachSpeechRate}
+          systemVoiceName={coachSystemVoice}
           onToggleVoice={() => {
             const next = !coachVoiceEnabled;
             setCoachVoiceEnabled(next);
-            if (!next) webSpeechProvider.stop();
+            if (!next) coachVoiceEngine.stop();
             persistCoachPrefs(selectedCoach, coachLevel, next);
+          }}
+          onVoiceEngine={(mode) => {
+            setCoachVoiceEngineMode(mode);
+            persistCoachPrefs(selectedCoach, coachLevel, coachVoiceEnabled, {
+              voiceEngine: mode,
+            });
+          }}
+          onSpeechRate={(rate) => {
+            setCoachSpeechRate(rate);
+            persistCoachPrefs(selectedCoach, coachLevel, coachVoiceEnabled, {
+              speechRate: rate,
+            });
+          }}
+          onSystemVoiceName={(name) => {
+            setCoachSystemVoice(name);
+            persistCoachPrefs(selectedCoach, coachLevel, coachVoiceEnabled, {
+              systemVoiceName: name,
+            });
           }}
           onSelect={(coach) => {
             setSelectedCoach(coach);
             setCoachMessage(coach.intro);
+            setCoachFeedback(null);
             persistCoachPrefs(coach, coachLevel, coachVoiceEnabled);
           }}
           onClose={() => setShowChooseCoach(false)}

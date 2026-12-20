@@ -1,10 +1,23 @@
 "use client";
 
 import React from "react";
-import { ArrowLeft, Lightbulb, RotateCcw, Sparkles, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  Lightbulb,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { ChessPiece } from "./pieces";
-import { COACH_LEVELS, CoachLevel, CoachProfile } from "@/data/coaches";
+import {
+  COACH_LEVELS,
+  CoachLevel,
+  CoachProfile,
+  CoachVerbosity,
+  VoiceEngineMode,
+} from "@/data/coaches";
 import { PieceSetId } from "@/lib/preferences";
 
 interface PlayCoachPanelProps {
@@ -12,6 +25,9 @@ interface PlayCoachPanelProps {
   level: CoachLevel;
   color: "w" | "b" | "random";
   voiceEnabled: boolean;
+  voiceEngine: VoiceEngineMode;
+  verbosity: CoachVerbosity;
+  pauseOnBlunder: boolean;
   speaking: boolean;
   active: boolean;
   message: string;
@@ -22,6 +38,9 @@ interface PlayCoachPanelProps {
   onLevel: (lvl: CoachLevel) => void;
   onColor: (c: "w" | "b" | "random") => void;
   onToggleVoice: () => void;
+  onVoiceEngine: (mode: VoiceEngineMode) => void;
+  onVerbosity: (v: CoachVerbosity) => void;
+  onPauseOnBlunder: (v: boolean) => void;
   onReplayVoice: () => void;
   onStart: () => void;
   onHint: () => void;
@@ -34,6 +53,9 @@ export function PlayCoachPanel({
   level,
   color,
   voiceEnabled,
+  voiceEngine,
+  verbosity,
+  pauseOnBlunder,
   speaking,
   active,
   message,
@@ -44,6 +66,9 @@ export function PlayCoachPanel({
   onLevel,
   onColor,
   onToggleVoice,
+  onVoiceEngine,
+  onVerbosity,
+  onPauseOnBlunder,
   onReplayVoice,
   onStart,
   onHint,
@@ -51,7 +76,7 @@ export function PlayCoachPanel({
   onExplain,
 }: PlayCoachPanelProps) {
   return (
-    <div className="anim-panel-reveal flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">
+    <div className="anim-panel-reveal -mx-0.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-0.5 py-0.5">
       {/* Header */}
       <div className="flex items-center justify-between">
         <button
@@ -71,58 +96,85 @@ export function PlayCoachPanel({
           className="btn-tactile -mr-1.5 rounded-lg p-1.5 hover:bg-[var(--surface-subtle)]"
         >
           {voiceEnabled ? (
-            <Volume2 className={`h-4 w-4 ${speaking ? "animate-pulse text-emerald-500" : "text-emerald-600 dark:text-emerald-400"}`} />
+            <Volume2
+              className={`h-4 w-4 ${
+                speaking
+                  ? "animate-pulse text-emerald-500"
+                  : "text-emerald-600 dark:text-emerald-400"
+              }`}
+            />
           ) : (
             <VolumeX className="h-4 w-4 text-slate-400" />
           )}
         </button>
       </div>
 
-      {/* Coach Speech Bubble */}
-      <div className="flex items-start gap-2.5 rounded-2xl bg-[var(--surface-subtle)]/75 p-3">
-        <button
-          type="button"
-          onClick={onOpenPicker}
-          title="Change coach"
-          className="shrink-0 transition-transform hover:scale-105"
-        >
-          <CharacterAvatar
-            seed={coach.id}
-            accent={coach.accent}
-            skin={coach.skin}
-            hair={coach.hair}
-            outfit={coach.outfit}
-            glasses={coach.glasses}
-            beard={coach.beard}
-            size="lg"
-            className={speaking ? "ring-2 ring-emerald-400" : ""}
-          />
-          <span className="mt-1 block text-center text-[9.5px] font-bold text-emerald-600 dark:text-emerald-400">
-            Switch
-          </span>
-        </button>
+      {/* Selected Legend Coach Card */}
+      <div className="space-y-2 rounded-2xl bg-[var(--surface-subtle)]/75 p-3 ring-1 ring-inset ring-[var(--border-hairline)]">
+        <div className="flex items-start gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenPicker}
+            title="Change coach"
+            className="shrink-0 transition-transform hover:scale-105"
+          >
+            <CharacterAvatar
+              seed={coach.id}
+              accent={coach.accent}
+              skin={coach.skin}
+              hair={coach.hair}
+              outfit={coach.outfit}
+              glasses={coach.glasses}
+              beard={coach.beard}
+              size="lg"
+              className={speaking ? "ring-2 ring-emerald-400" : ""}
+            />
+            <span className="mt-1 block text-center text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400">
+              Switch
+            </span>
+          </button>
 
-        <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm bg-[var(--surface-elevated)] px-3 py-2 text-xs leading-relaxed shadow-sm ring-1 ring-[var(--border-hairline)]">
-          <div className="mb-0.5 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold">{coach.name}</span>
-            <button
-              type="button"
-              onClick={onReplayVoice}
-              title="Replay voiceover"
-              className="font-mono text-[10px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
-            >
-              Replay
-            </button>
+          <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm bg-[var(--surface-elevated)] px-3 py-2 text-xs leading-relaxed shadow-sm ring-1 ring-[var(--border-hairline)]">
+            <div className="mb-0.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 truncate">
+                <span className="text-[11.5px] font-bold">{coach.name}</span>
+                <span className="truncate text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {coach.styleTag}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onReplayVoice}
+                title="Replay voiceover"
+                className="shrink-0 font-mono text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+              >
+                Replay
+              </button>
+            </div>
+            <p className="text-[11.5px] text-slate-700 dark:text-slate-200">{message}</p>
           </div>
-          <p className="text-slate-700 dark:text-slate-200">{message}</p>
+        </div>
+
+        {/* Repertoire Tags */}
+        <div className="flex flex-wrap gap-1">
+          {coach.repertoireTags.map((op) => (
+            <span
+              key={op}
+              className="rounded-md bg-[var(--surface-panel)] px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-600 ring-1 ring-[var(--border-hairline)] dark:text-slate-300"
+            >
+              {op}
+            </span>
+          ))}
         </div>
       </div>
 
       {!active ? (
         <>
           {/* Color Picker */}
-          <div className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)]/50 px-3 py-2">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Play As</span>
+          <div className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)]/55 px-3 py-2">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Play As
+            </span>
             <div className="flex gap-1">
               {(["w", "random", "b"] as const).map((c) => (
                 <button
@@ -137,7 +189,9 @@ export function PlayCoachPanel({
                   }`}
                 >
                   {c === "w" && <ChessPiece code="wk" pieceSet={pieceSet} className="h-5 w-5" />}
-                  {c === "b" && <ChessPiece code="bk" pieceSet={pieceSet} onDark className="h-5 w-5" />}
+                  {c === "b" && (
+                    <ChessPiece code="bk" pieceSet={pieceSet} onDark className="h-5 w-5" />
+                  )}
                   {c === "random" && (
                     <span
                       className="h-4 w-4 rounded-full ring-1 ring-black/25"
@@ -158,7 +212,7 @@ export function PlayCoachPanel({
                   key={lvl.id}
                   type="button"
                   onClick={() => onLevel(lvl.id)}
-                  className={`btn-tactile block w-full rounded-xl p-3 text-left ring-inset transition-colors ${
+                  className={`btn-tactile block w-full rounded-xl p-2.5 text-left ring-inset transition-colors ${
                     sel
                       ? "bg-emerald-500/12 ring-2 ring-emerald-500"
                       : "bg-[var(--surface-subtle)]/55 ring-1 ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
@@ -170,7 +224,7 @@ export function PlayCoachPanel({
                       ~{lvl.elo}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="mt-0.5 line-clamp-2 text-[10.5px] text-slate-500 dark:text-slate-400">
                     {lvl.description}
                   </p>
                 </button>
@@ -178,12 +232,91 @@ export function PlayCoachPanel({
             })}
           </div>
 
+          {/* Coaching & Voiceover Preferences */}
+          <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)]/40 p-2.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                Feedback
+              </span>
+              <div className="flex rounded-lg bg-[var(--surface-panel)] p-0.5 ring-1 ring-[var(--border-hairline)]">
+                {(
+                  [
+                    { id: "every", label: "Every move" },
+                    { id: "key", label: "Key moments" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onVerbosity(opt.id)}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                      verbosity === opt.id
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-500 dark:text-slate-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                Voice
+              </span>
+              <div className="flex rounded-lg bg-[var(--surface-panel)] p-0.5 ring-1 ring-[var(--border-hairline)]">
+                {(
+                  [
+                    { id: "auto", label: "Auto" },
+                    { id: "neural", label: "HD" },
+                    { id: "system", label: "System" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onVoiceEngine(opt.id)}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                      voiceEngine === opt.id
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-500 dark:text-slate-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                Pause on blunders (offer Take Back)
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pauseOnBlunder}
+                onClick={() => onPauseOnBlunder(!pauseOnBlunder)}
+                className={`relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors ${
+                  pauseOnBlunder ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
+                    pauseOnBlunder ? "translate-x-[18px]" : "translate-x-[2px]"
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={onStart}
             className="btn-tactile mt-auto w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.75)] hover:bg-emerald-500"
           >
-            Start Coach Game
+            Start with {coach.name}
           </button>
         </>
       ) : (
@@ -209,7 +342,7 @@ export function PlayCoachPanel({
           <button
             type="button"
             onClick={onExplain}
-            className="btn-tactile flex flex-col items-center gap-1 rounded-xl bg-emerald-500/12 py-2.5 text-[10.5px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+            className="btn-tactile flex flex-col items-center gap-1 rounded-xl bg-emerald-500/12 py-2.5 text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
           >
             <Sparkles className="h-4 w-4" />
             Why?

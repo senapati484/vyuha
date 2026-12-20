@@ -31,6 +31,13 @@ function fmtCp(v: number): string {
   return v > 0 ? `+${v}` : `${v}`;
 }
 
+function humanizeTraceSummary(summary: string): string {
+  return summary
+    .replace(/\b([a-h][1-8])([a-h][1-8])([qrbn])?\b/gi, (_m, f, t) => `${f}→${t}`)
+    .replace(/Key positional shifts \(cp\):\s*/gi, "Key positional shifts: ")
+    .trim();
+}
+
 export function TracePanel({ trace, loading, onExplainLatest, canExplain }: TracePanelProps) {
   const deltaChips = trace
     ? [
@@ -88,7 +95,7 @@ export function TracePanel({ trace, loading, onExplainLatest, canExplain }: Trac
       {!loading && trace && (
         <div key={trace.bestMove + trace.score} className="anim-panel-reveal space-y-3">
           <p className="rounded-xl bg-slate-100/80 p-3 text-[13px] leading-relaxed text-slate-800 dark:bg-white/5 dark:text-slate-100">
-            {trace.summary}
+            {humanizeTraceSummary(trace.summary)}
           </p>
 
           {trace.threats.length > 0 && (

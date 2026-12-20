@@ -1,13 +1,37 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowLeft, ChevronDown, Star } from "lucide-react";
+import { ArrowLeft, ChevronDown, GraduationCap, Star } from "lucide-react";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { ChessPiece } from "./pieces";
+import { CoachProfile, VYUHA_COACHES } from "@/data/coaches";
 import { LADDER_BOTS, StrengthConfig } from "@/engine/protocol";
 import { BotProgressEntry } from "@/lib/onlineTypes";
 import { PieceSetId } from "@/lib/preferences";
+
+export function coachAsBotStrength(coach: CoachProfile): StrengthConfig {
+  return {
+    id: `legend_${coach.id}`,
+    name: coach.name,
+    elo: coach.botElo,
+    measuredElo: coach.botElo,
+    calibrationSource: "interpolated_anchor",
+    style: `${coach.title} · ${coach.styleTag}`,
+    description: `${coach.focus}. Repertoire: ${coach.repertoireTags.join(", ")}.`,
+    avatar: coach.name.slice(0, 1).toUpperCase(),
+    accent: coach.accent,
+    maxDepth: 11,
+    maxNodes: 0,
+    thinkMs: 900,
+    noiseCp: 0,
+    multipv: 1,
+    tempCp: 0,
+    bookPly: 10,
+  };
+}
+
+export const LEGEND_BOTS: StrengthConfig[] = VYUHA_COACHES.map(coachAsBotStrength);
 
 interface PlayBotsPanelProps {
   selectedBot: StrengthConfig;
@@ -46,7 +70,7 @@ export function PlayBotsPanel({
   onAdaptive,
   onStart,
 }: PlayBotsPanelProps) {
-  const [openTiers, setOpenTiers] = useState<Set<string>>(() => new Set(["new", "beginner", "intermediate"]));
+  const [openTiers, setOpenTiers] = useState<Set<string>>(() => new Set(["legends", "new", "beginner", "intermediate"]));
   const [showOptions, setShowOptions] = useState(false);
 
   const toggleTier = (id: string) => {
@@ -74,7 +98,7 @@ export function PlayBotsPanel({
         </button>
         <span className="text-xs font-bold">Play Bots</span>
         <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-          {LADDER_BOTS.length} bots
+          {LADDER_BOTS.length + LEGEND_BOTS.length} bots
         </span>
       </div>
 
@@ -116,8 +140,70 @@ export function PlayBotsPanel({
         </div>
       </div>
 
-      {/* Collapsible 5-Tier Bot Avatar Grids */}
+      {/* Collapsible Legend Coaches + 5-Tier Bot Avatar Grids */}
       <div className="-mx-0.5 flex-1 space-y-2 overflow-y-auto px-0.5 py-0.5">
+        {/* Legend Coaches Section (playable both as bots & in Coach Mode) */}
+        <div className="overflow-hidden rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+          <button
+            type="button"
+            onClick={() => toggleTier("legends")}
+            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-bold text-emerald-900 hover:bg-emerald-500/10 dark:text-emerald-200"
+          >
+            <span className="flex items-center gap-1.5">
+              <GraduationCap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              Legend Coaches
+            </span>
+            <span className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-700 tabular-nums dark:text-emerald-300">
+              {LEGEND_BOTS.length} legends
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openTiers.has("legends") ? "rotate-180" : ""}`} />
+            </span>
+          </button>
+
+          {openTiers.has("legends") && (
+            <div className="grid grid-cols-4 gap-1.5 px-2 pb-2.5 pt-1">
+              {VYUHA_COACHES.map((coach) => {
+                const lb = coachAsBotStrength(coach);
+                const active = selectedBot.id === lb.id;
+                const stars = botProgress[lb.id]?.stars ?? 0;
+                return (
+                  <button
+                    key={lb.id}
+                    type="button"
+                    title={`${coach.name} (${coach.botElo}) — ${coach.styleTag}`}
+                    onClick={() => onSelectBot(lb)}
+                    className={`btn-tactile flex flex-col items-center gap-1 rounded-xl p-1.5 transition-colors ${
+                      active
+                        ? "bg-emerald-500/15 ring-2 ring-inset ring-emerald-500"
+                        : "hover:bg-[var(--surface-subtle)]"
+                    }`}
+                  >
+                    <CharacterAvatar seed={coach.id} accent={coach.accent} size="md" />
+                    <span className="max-w-full truncate text-[9.5px] font-bold leading-none">
+                      {coach.name}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      {stars > 0 ? (
+                        [1, 2, 3].map((n) => (
+                          <Star
+                            key={n}
+                            className={`h-2 w-2 ${
+                              n <= stars ? "fill-amber-400 text-amber-400" : "text-slate-400/40"
+                            }`}
+                          />
+                        ))
+                      ) : (
+                        <span className="font-mono text-[8.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                          {coach.botElo}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {BOT_TIERS.map((tier) => {
           const bots = LADDER_BOTS.filter((b) => tier.match(b.elo));
           const isOpen = openTiers.has(tier.id);
