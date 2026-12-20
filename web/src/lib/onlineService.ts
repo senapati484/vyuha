@@ -787,56 +787,61 @@ export async function settleMyOnlineGame(
     }
   }
 
-  const userRef = ref(fb.db, `users/${profile.uid}`);
-  const tx = await runTransaction(userRef, (cur: UserProfile | null) => {
-    if (!cur) return cur;
-    const prevRating = cur.ratings?.[category] ?? 1200;
-    const nextRating = Math.max(100, Math.min(3500, prevRating + delta));
-    const prevPeak = cur.peakRatings?.[category] ?? prevRating;
-    const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 };
-    const nextStreak =
-      score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0;
-    return {
-      ...cur,
-      lastSeen: Date.now(),
-      ratings: { ...cur.ratings, [category]: nextRating },
-      peakRatings: {
-        bullet: cur.peakRatings?.bullet ?? cur.ratings?.bullet ?? 1200,
-        blitz: cur.peakRatings?.blitz ?? cur.ratings?.blitz ?? 1200,
-        rapid: cur.peakRatings?.rapid ?? cur.ratings?.rapid ?? 1200,
-        [category]: Math.max(prevPeak, nextRating),
-      },
-      stats: {
-        ...stats,
-        wins: stats.wins + (score === 1 ? 1 : 0),
-        losses: stats.losses + (score === 0 ? 1 : 0),
-        draws: stats.draws + (score === 0.5 ? 1 : 0),
-        streak: nextStreak,
-        bestStreak: Math.max(stats.bestStreak ?? 0, nextStreak),
-      },
-    };
-  });
+  let ratingAfter = Math.max(100, mySeatRating + delta);
+  try {
+    const userRef = ref(fb.db, `users/${profile.uid}`);
+    const tx = await runTransaction(userRef, (cur: UserProfile | null) => {
+      if (!cur) return cur;
+      const prevRating = cur.ratings?.[category] ?? 1200;
+      const nextRating = Math.max(100, Math.min(3500, prevRating + delta));
+      const prevPeak = cur.peakRatings?.[category] ?? prevRating;
+      const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 };
+      const nextStreak =
+        score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0;
+      return {
+        ...cur,
+        lastSeen: Date.now(),
+        ratings: { ...cur.ratings, [category]: nextRating },
+        peakRatings: {
+          bullet: cur.peakRatings?.bullet ?? cur.ratings?.bullet ?? 1200,
+          blitz: cur.peakRatings?.blitz ?? cur.ratings?.blitz ?? 1200,
+          rapid: cur.peakRatings?.rapid ?? cur.ratings?.rapid ?? 1200,
+          [category]: Math.max(prevPeak, nextRating),
+        },
+        stats: {
+          ...stats,
+          wins: stats.wins + (score === 1 ? 1 : 0),
+          losses: stats.losses + (score === 0 ? 1 : 0),
+          draws: stats.draws + (score === 0.5 ? 1 : 0),
+          streak: nextStreak,
+          bestStreak: Math.max(stats.bestStreak ?? 0, nextStreak),
+        },
+      };
+    });
 
-  const updated = tx.snapshot.val() as UserProfile | null;
-  const ratingAfter = updated?.ratings?.[category] ?? Math.max(100, mySeatRating + delta);
-  if (updated) {
-    const gamesPlayed =
-      (updated.stats?.wins ?? 0) + (updated.stats?.losses ?? 0) + (updated.stats?.draws ?? 0);
-    await Promise.all([
-      set(ref(fb.db, `leaderboard/${category}/${profile.uid}`), {
-        displayName: updated.displayName,
-        photoURL: updated.photoURL ?? null,
-        rating: ratingAfter,
-        games: gamesPlayed,
-      }),
-      update(ref(fb.db, `userDirectory/${profile.uid}`), {
-        rapid: updated.ratings.rapid,
-        blitz: updated.ratings.blitz,
-        bullet: updated.ratings.bullet,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {}),
-      recordRatingPoint(profile.uid, category, ratingAfter, delta, game.id),
-    ]);
+    const updated = tx.snapshot.val() as UserProfile | null;
+    ratingAfter = updated?.ratings?.[category] ?? ratingAfter;
+    if (updated) {
+      const gamesPlayed =
+        (updated.stats?.wins ?? 0) + (updated.stats?.losses ?? 0) + (updated.stats?.draws ?? 0);
+      await Promise.all([
+        set(ref(fb.db, `leaderboard/${category}/${profile.uid}`), {
+          displayName: updated.displayName,
+          photoURL: updated.photoURL ?? null,
+          rating: ratingAfter,
+          games: gamesPlayed,
+        }).catch(() => {}),
+        update(ref(fb.db, `userDirectory/${profile.uid}`), {
+          rapid: updated.ratings.rapid,
+          blitz: updated.ratings.blitz,
+          bullet: updated.ratings.bullet,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {}),
+        recordRatingPoint(profile.uid, category, ratingAfter, delta, game.id),
+      ]);
+    }
+  } catch (err) {
+    console.warn("Rating/leaderboard update warning (still saving game history):", err);
   }
 
   const durationSec =
@@ -850,10 +855,22 @@ export async function settleMyOnlineGame(
     opponentRating: opp.rating,
     opponentPhoto: opp.photoURL ?? null,
     white: game.white
-      ? { uid: game.white.uid, name: game.white.displayName, photoURL: game.white.photoURL ?? null, rating: game.white.rating }
+      ? {
+          uid: game.white.uid,
+          name: game.white.displayName,
+          photoURL: game.white.photoURL ?? null,
+          rating: game.white.rating,
+          isBot: false,
+        }
       : undefined,
     black: game.black
-      ? { uid: game.black.uid, name: game.black.displayName, photoURL: game.black.photoURL ?? null, rating: game.black.rating }
+      ? {
+          uid: game.black.uid,
+          name: game.black.displayName,
+          photoURL: game.black.photoURL ?? null,
+          rating: game.black.rating,
+          isBot: false,
+        }
       : undefined,
     playerColor: isWhite ? "w" : "b",
     score,
@@ -898,17 +915,31 @@ export async function listCloudGames(uid: string): Promise<CloudSavedGame[]> {
   const fb = getFirebaseClient();
   if (!fb) return [];
   try {
-    const q = query(ref(fb.db, `userGames/${uid}`), orderByChild("dateMs"), limitToLast(40));
+    const q = query(ref(fb.db, `userGames/${uid}`), orderByChild("dateMs"), limitToLast(60));
     const snap = await get(q);
     if (!snap.exists()) return [];
     const list: CloudSavedGame[] = [];
     snap.forEach((child) => {
-      list.push(child.val() as CloudSavedGame);
+      const val = child.val() as CloudSavedGame;
+      if (val && val.gameId) list.push(val);
     });
-    list.sort((a, b) => b.dateMs - a.dateMs);
+    list.sort((a, b) => (b.dateMs ?? 0) - (a.dateMs ?? 0));
     return list;
   } catch {
-    return [];
+    // Fallback un-indexed read in case RTDB `.indexOn: ["dateMs"]` isn't published yet.
+    try {
+      const snap = await get(ref(fb.db, `userGames/${uid}`));
+      if (!snap.exists()) return [];
+      const list: CloudSavedGame[] = [];
+      snap.forEach((child) => {
+        const val = child.val() as CloudSavedGame;
+        if (val && val.gameId) list.push(val);
+      });
+      list.sort((a, b) => (b.dateMs ?? 0) - (a.dateMs ?? 0));
+      return list.slice(0, 60);
+    } catch {
+      return [];
+    }
   }
 }
 

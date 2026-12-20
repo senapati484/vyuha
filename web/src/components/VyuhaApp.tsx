@@ -1458,6 +1458,42 @@ export function VyuhaApp() {
     setThinking(false);
   }, []);
 
+  const handleBackToHub = useCallback(() => {
+    stopSearch();
+    coachVoiceEngine.stop();
+    setShowResultBanner(false);
+    setCoachModeActive(false);
+    setCoachPendingTakeback(false);
+    setCoachEvalPending(false);
+    setCoachFeedback(null);
+    coachEvalRef.current = null;
+    if (onlineGameId) {
+      setOnlineGameId(null);
+      setOnlineGame(null);
+      setOnlineRatingDelta(null);
+      setOnlineChat([]);
+      if (profileRef.current) {
+        void updatePresenceStatus(profileRef.current.uid, "idle");
+      }
+    }
+    setStartFen("startpos");
+    setUciMoves([]);
+    setSanMoves([]);
+    setFens([new Chess().fen()]);
+    setViewPly(0);
+    setGameResult(null);
+    setLiveInfo(null);
+    setHintArrow(null);
+    setTrace(null);
+    setTraceLoading(false);
+    setHasUnreadTrace(false);
+    setReview(null);
+    setReviewProgress(null);
+    setActiveTab("moves");
+    setMainView("board");
+    setRightMode("hub");
+  }, [stopSearch, onlineGameId]);
+
   const enterOnlineGame = useCallback(
     (gameId: string) => {
       stopSearch();
@@ -2882,6 +2918,13 @@ export function VyuhaApp() {
                       >
                         Board
                       </button>
+                      <button
+                        type="button"
+                        onClick={handleBackToHub}
+                        className="btn-tactile rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-inset ring-[var(--border-hairline)] hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-white/10"
+                      >
+                        Home
+                      </button>
                     </div>
                   </div>
                 )}
@@ -3088,22 +3131,31 @@ export function VyuhaApp() {
                       </span>
                     )}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isOnlineMode && onlineGame && profile) {
-                        void requestOrAcceptRematch(onlineGame, profile).then((newId) => {
-                          if (newId) enterOnlineGame(newId);
-                          else flashToast("Rematch offer sent");
-                        });
-                      } else {
-                        startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled);
-                      }
-                    }}
-                    className="btn-tactile shrink-0 rounded-md bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-600/25 dark:text-emerald-300"
-                  >
-                    Rematch
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isOnlineMode && onlineGame && profile) {
+                          void requestOrAcceptRematch(onlineGame, profile).then((newId) => {
+                            if (newId) enterOnlineGame(newId);
+                            else flashToast("Rematch offer sent");
+                          });
+                        } else {
+                          startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled);
+                        }
+                      }}
+                      className="btn-tactile shrink-0 rounded-md bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-600/25 dark:text-emerald-300"
+                    >
+                      Rematch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleBackToHub}
+                      className="btn-tactile shrink-0 rounded-md bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
+                    >
+                      Back
+                    </button>
+                  </div>
                 </>
               ) : isOnlineFairPlayLock ? (
                 <>

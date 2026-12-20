@@ -46,7 +46,7 @@ export async function saveDetailedGame(
   }
 }
 
-export async function fetchUserGames(uid: string, limit = 60): Promise<CloudSavedGame[]> {
+export async function fetchUserGames(uid: string, limit = 80): Promise<CloudSavedGame[]> {
   const fb = getFirebaseClient();
   if (!fb) return [];
   try {
@@ -55,12 +55,26 @@ export async function fetchUserGames(uid: string, limit = 60): Promise<CloudSave
     if (!snap.exists()) return [];
     const rows: CloudSavedGame[] = [];
     snap.forEach((child) => {
-      rows.push(child.val() as CloudSavedGame);
+      const val = child.val() as CloudSavedGame;
+      if (val && val.gameId) rows.push(val);
     });
-    rows.sort((a, b) => b.dateMs - a.dateMs);
+    rows.sort((a, b) => (b.dateMs ?? 0) - (a.dateMs ?? 0));
     return rows;
   } catch {
-    return [];
+    // Fallback un-indexed read so bot, coach, friend, and online games ALWAYS appear.
+    try {
+      const snap = await get(ref(fb.db, `userGames/${uid}`));
+      if (!snap.exists()) return [];
+      const rows: CloudSavedGame[] = [];
+      snap.forEach((child) => {
+        const val = child.val() as CloudSavedGame;
+        if (val && val.gameId) rows.push(val);
+      });
+      rows.sort((a, b) => (b.dateMs ?? 0) - (a.dateMs ?? 0));
+      return rows.slice(0, limit);
+    } catch {
+      return [];
+    }
   }
 }
 

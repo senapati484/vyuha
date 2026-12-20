@@ -20,6 +20,7 @@ import {
   Swords,
   Timer,
   UserPlus,
+  Users,
   X,
   Zap,
 } from "lucide-react";
@@ -150,15 +151,57 @@ function formatShortTc(g: CloudSavedGame): string {
   return g.tcKey;
 }
 
+function modeShortLabel(game: CloudSavedGame): string {
+  if (game.kind === "coach") return "Coach";
+  if (game.kind === "friend") return "Friend";
+  if (game.kind === "online") return "Online";
+  return "Bot";
+}
+
+function OpponentKindBadge({
+  game,
+  side,
+}: {
+  game: CloudSavedGame;
+  side: "w" | "b";
+}) {
+  // Only badge the opponent row (not yourself).
+  if (side === game.playerColor) return null;
+  if (game.kind === "coach") {
+    return (
+      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+        Coach
+      </span>
+    );
+  }
+  if (game.kind === "friend") {
+    return (
+      <span className="shrink-0 rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wide text-violet-800 dark:text-violet-300">
+        Friend
+      </span>
+    );
+  }
+  if (game.kind === "online") {
+    return (
+      <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wide text-sky-800 dark:text-sky-300">
+        Player
+      </span>
+    );
+  }
+  return (
+    <span className="shrink-0 rounded bg-slate-500/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wide text-slate-700 dark:bg-white/10 dark:text-slate-300">
+      Bot
+    </span>
+  );
+}
+
 function ModeIcon({ game }: { game: CloudSavedGame }) {
   if (game.kind === "coach") return <GraduationCap className="h-5 w-5 text-amber-500" />;
   if (game.kind === "bot") return <Bot className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />;
+  if (game.kind === "friend") return <Users className="h-5 w-5 text-violet-500" />;
   if (game.category === "bullet") return <Zap className="h-5 w-5 text-amber-500" />;
   if (game.category === "blitz") return <Flame className="h-5 w-5 text-orange-500" />;
-  if (game.kind === "online" || game.kind === "friend") {
-    return <Timer className="h-5 w-5 text-emerald-500" />;
-  }
-  return <Timer className="h-5 w-5 text-emerald-500" />;
+  return <Timer className="h-5 w-5 text-sky-500" />;
 }
 
 function PlayerRowAvatar({
@@ -548,9 +591,12 @@ export function ProfileView({
                     className="transition-colors hover:bg-[var(--surface-subtle)]/45"
                   >
                     <td className="px-3 py-3 text-center align-middle">
-                      <div className="flex flex-col items-center justify-center gap-0.5">
+                      <div
+                        className="flex flex-col items-center justify-center gap-0.5"
+                        title={`${modeShortLabel(g)} · ${formatShortTc(g)}`}
+                      >
                         <ModeIcon game={g} />
-                        <span className="font-mono text-[10px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                        <span className="font-mono text-[9.5px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
                           {formatShortTc(g)}
                         </span>
                       </div>
@@ -590,6 +636,7 @@ export function ProfileView({
                           <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                             ({whiteRating})
                           </span>
+                          <OpponentKindBadge game={g} side="w" />
                         </div>
                         <div className="flex items-center gap-2">
                           <PlayerRowAvatar
@@ -623,6 +670,7 @@ export function ProfileView({
                           <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                             ({blackRating})
                           </span>
+                          <OpponentKindBadge game={g} side="b" />
                         </div>
                       </div>
                     </td>
