@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a bug in the Vyuha engine, web app, desktop app, or Android APK.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting a bug in **Vyuha**. Clear reproduction steps help us fix it fast.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Chess Engine (vyuha-core / vyuha-search / vyuha-uci)
+        - WASM / Web Worker (vyuha-wasm)
+        - Web UI (Next.js)
+        - Desktop App (Tauri v2 macOS / Windows / Linux)
+        - Android App (Tauri v2 APK)
+        - Online Multiplayer / Firebase Auth / RTDB
+        - Coach Mode / Voiceover
+        - CI / Build / Docs
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce (include FEN / PGN if chess-related)
+      placeholder: |
+        1. Open Vyuha...
+        2. Position FEN: ...
+        3. Click ...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, browser / app version, or device
+      placeholder: "e.g., macOS 15 (M2) Vyuha.app 0.1.0, Android 14 Pixel 7, Safari 18"

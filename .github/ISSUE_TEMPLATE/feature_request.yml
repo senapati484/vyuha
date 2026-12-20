@@ -1,0 +1,32 @@
+name: Feature Request
+description: Propose an improvement for Vyuha's engine, UI, coach, bots, or platform support.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Engine Strength / Search / Eval / NNUE
+        - Bots / Classical Coaches / Voiceover
+        - Board / UI / UX / Accessibility
+        - Online Multiplayer / Social
+        - Desktop / Android / Packaging
+        - Documentation / Tooling
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What problem does this solve or what experience would it improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe your idea (note any license considerations if adding assets or dependencies).
+    validations:
+      required: true
