@@ -770,7 +770,7 @@ export function ChessBoard({
         setDragState(null);
       }}
       onPointerLeave={() => setHoverSq(null)}
-      className="relative aspect-square w-full select-none rounded-xl shadow-[0_14px_40px_-14px_rgba(0,0,0,0.45)] touch-none ring-1 ring-black/15 dark:ring-white/10"
+      className="vyuha-board-touch relative aspect-square w-full select-none rounded-xl shadow-[0_14px_40px_-14px_rgba(0,0,0,0.45)] touch-none ring-1 ring-black/15 dark:ring-white/10"
     >
       {/* Clipped inner board plane (squares, finish, resting pieces, arrows, badges) */}
       <div className="relative h-full w-full overflow-hidden rounded-xl">

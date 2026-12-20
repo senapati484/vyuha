@@ -89,12 +89,12 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]"
+      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 backdrop-blur-[3px] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Board and pieces customizer"
     >
-      <div className="anim-modal-in flex max-h-[88vh] w-full max-w-[720px] flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.72)]">
+      <div className="anim-modal-in flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[720px] flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.72)] sm:max-h-[88dvh] sm:p-5">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold tracking-[-0.02em]">Board &amp; Pieces</h2>
@@ -113,7 +113,11 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
         </div>
 
         {/* Section Tabs */}
-        <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1 text-xs font-semibold">
+        <div
+          role="tablist"
+          aria-label="Customize sections"
+          className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1 text-xs font-semibold"
+        >
           {(
             [
               ["boards", "Boards"],
@@ -124,6 +128,8 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={tab === id}
               onClick={() => setTab(id)}
               className={`btn-tactile rounded-lg py-1.5 transition-colors ${
                 tab === id

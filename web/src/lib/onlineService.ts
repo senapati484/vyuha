@@ -1,7 +1,14 @@
 "use client";
 
 import { Chess } from "chess.js";
-import { User, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
+import {
+  GoogleAuthProvider,
+  User,
+  onAuthStateChanged,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
 import {
   DataSnapshot,
   get,
@@ -18,7 +25,16 @@ import {
   set,
   update,
 } from "firebase/database";
-import { getFirebaseClient } from "./firebase";
+import { firebasePublicConfig, getFirebaseClient } from "./firebase";
+import {
+  cancelLoopbackAuth,
+  isAndroidWebView,
+  isTauri,
+  openExternalUrl,
+  startLoopbackAuth,
+  waitForDeepLinkAuth,
+  waitForLoopbackAuth,
+} from "./platform";
 import { recordRatingPoint, saveDetailedGame } from "./historyService";
 import { lookupOpening } from "./openings";
 import {
@@ -58,6 +74,44 @@ function generateInviteCode(): string {
 export async function signInWithGoogle(): Promise<UserProfile> {
   const fb = getFirebaseClient();
   if (!fb) throw new Error("Firebase is not configured yet.");
+
+  if (isTauri()) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const state = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const bridgeUrl = new URL(`https://${firebasePublicConfig.authDomain}/auth-bridge.html`);
+    bridgeUrl.searchParams.set("state", state);
+    bridgeUrl.searchParams.set("apiKey", firebasePublicConfig.apiKey);
+    bridgeUrl.searchParams.set("authDomain", firebasePublicConfig.authDomain);
+    bridgeUrl.searchParams.set("appId", firebasePublicConfig.appId);
+    bridgeUrl.searchParams.set("projectId", firebasePublicConfig.projectId);
+
+    let tokens: { idToken: string; accessToken?: string };
+    if (isAndroidWebView()) {
+      bridgeUrl.searchParams.set("callback", "vyuha://auth");
+      const tokenPromise = waitForDeepLinkAuth(state);
+      await openExternalUrl(bridgeUrl.toString());
+      tokens = await tokenPromise;
+    } else {
+      // Desktop (macOS / Windows / Linux): loopback HTTP server works in dev & release
+      // builds across every browser without relying on custom URL-scheme registration.
+      const { callbackUrl } = await startLoopbackAuth(state);
+      bridgeUrl.searchParams.set("callback", callbackUrl);
+      const tokenPromise = waitForLoopbackAuth();
+      try {
+        await openExternalUrl(bridgeUrl.toString());
+        tokens = await tokenPromise;
+      } catch (err) {
+        await cancelLoopbackAuth();
+        throw err;
+      }
+    }
+
+    const credential = GoogleAuthProvider.credential(tokens.idToken, tokens.accessToken);
+    const cred = await signInWithCredential(fb.auth, credential);
+    return ensureUserProfile(cred.user);
+  }
+
   const cred = await signInWithPopup(fb.auth, fb.googleProvider);
   return ensureUserProfile(cred.user);
 }

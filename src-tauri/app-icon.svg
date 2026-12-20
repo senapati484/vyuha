@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#13222d" />
+      <stop offset="52%" stop-color="#0b131d" />
+      <stop offset="100%" stop-color="#071018" />
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.34" />
+      <stop offset="58%" stop-color="#0d7a5f" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#071018" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="knightFill" x1="0.2" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#fffdf8" />
+      <stop offset="58%" stop-color="#f2ebdc" />
+      <stop offset="100%" stop-color="#d2c6ab" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#10b981" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#065f46" stop-opacity="0.9" />
+    </linearGradient>
+    <filter id="shadow" x="-18%" y="-18%" width="136%" height="140%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#000000" flood-opacity="0.58" />
+    </filter>
+  </defs>
+
+  <!-- Full-bleed luxury obsidian canvas -->
+  <rect width="1024" height="1024" fill="url(#bg)" />
+  <rect width="1024" height="1024" fill="url(#halo)" />
+
+  <!-- Subtle architectural chessboard grid hint -->
+  <g opacity="0.06" fill="#10b981">
+    <rect x="0" y="0" width="256" height="256" />
+    <rect x="512" y="0" width="256" height="256" />
+    <rect x="256" y="256" width="256" height="256" />
+    <rect x="768" y="256" width="256" height="256" />
+    <rect x="0" y="512" width="256" height="256" />
+    <rect x="512" y="512" width="256" height="256" />
+    <rect x="256" y="768" width="256" height="256" />
+    <rect x="768" y="768" width="256" height="256" />
+  </g>
+
+  <!-- Jade geometric compass ring -->
+  <circle cx="512" cy="512" r="356" fill="none" stroke="url(#rim)" stroke-width="6" opacity="0.32" />
+  <circle cx="512" cy="512" r="382" fill="none" stroke="#34d399" stroke-width="2" opacity="0.14" stroke-dasharray="14 14" />
+
+  <!-- Sculpted Vyuha Knight (original MIT vector path) -->
+  <g transform="translate(116, 134) scale(7.9)" filter="url(#shadow)">
+    <g stroke="#0c1520" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M21 84h58l-4-11.5H25L21 84z" fill="url(#knightFill)" />
+      <path
+        d="M31 72.5c0-13.5 5-22.5 10.5-29l-7.5 3.2c-5 2-11-1-12-6.2l13.2-13c2.4-6 7.2-11 13.5-12.5l1.2-6.5 8.5 6.2c11.8 4 17.6 17.5 17.6 34.5 0 9.8-3 17.8-7 23.3H31z"
+        fill="url(#knightFill)"
+      />
+      <circle cx="43.5" cy="29.5" r="2.75" fill="#0d7a5f" stroke="none" />
+      <path d="M28.5 41.5l5-2.2" stroke="#1e293b" stroke-width="2.4" />
+      <path d="M55.5 23.5c9.8 7 13.5 21 11 40.5" fill="none" stroke="#10b981" stroke-width="3.1" opacity="0.88" />
+      <path d="M38 25c2.2-3 5-5.5 8.5-7" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.7" />
+      <path d="M30 77.5h40" stroke="#0d7a5f" stroke-width="2.3" opacity="0.85" />
+    </g>
+  </g>
+</svg>

@@ -236,7 +236,7 @@ export function NavRail({
                 onClick={onClick}
                 className={`btn-tactile flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
                   active
-                    ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                    ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:text-emerald-300"
                     : "text-slate-700 hover:bg-[var(--surface-subtle)] hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
                 }`}
               >
@@ -314,11 +314,11 @@ export function NavRail({
         </div>
       </aside>
 
-      {/* Anchored Popover Layer beside the Left Rail */}
+      {/* Anchored Popover Layer beside the Left Rail (above bottom nav on mobile) */}
       {openPopover && (
         <div
           ref={popoverRef}
-          className="fixed bottom-3 left-3 z-50 lg:left-[184px]"
+          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 flex justify-center lg:inset-x-auto lg:bottom-3 lg:left-[184px] lg:block"
         >
           {openPopover === "friends" && (
             <FriendsPopover

@@ -304,6 +304,8 @@ export function ProfileView({
   const [directoryPlayers, setDirectoryPlayers] = useState<DirectoryUser[]>([]);
   const [editOpen, setEditOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<"handle" | "uid" | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   const profile = viewedProfile ?? myProfile;
   const uid = profile?.uid;
@@ -558,8 +560,95 @@ export function ProfileView({
           )}
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[580px] text-left text-xs">
+        <>
+          {/* Mobile Stacked Match Cards */}
+          <div className="divide-y divide-[var(--border-hairline)] sm:hidden">
+            {rows.map((g) => {
+              const out = outcomeMeta(g);
+              const chipGlyph = out.label === "WIN" ? "+" : out.label === "LOSS" ? "−" : "=";
+              const chipCls =
+                out.label === "WIN"
+                  ? "bg-emerald-600 text-white"
+                  : out.label === "LOSS"
+                  ? "bg-rose-600 text-white"
+                  : "bg-slate-500 text-white";
+              const oppSide: "w" | "b" = g.playerColor === "w" ? "b" : "w";
+              const oppSeat = oppSide === "w" ? g.white : g.black;
+              const oppName = oppSeat?.name ?? g.opponentName;
+              const oppRating = oppSeat?.rating ?? g.opponentRating;
+              const oppPhoto = oppSeat?.photoURL ?? g.opponentPhoto;
+              const oppUid = oppSeat?.uid;
+              return (
+                <div key={g.gameId} className="flex items-center gap-2.5 px-3 py-2.5 text-xs">
+                  <div className="flex w-9 shrink-0 flex-col items-center gap-0.5">
+                    <ModeIcon game={g} />
+                    <span className="font-mono text-[9px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                      {formatShortTc(g)}
+                    </span>
+                  </div>
+                  <PlayerRowAvatar
+                    name={oppName}
+                    photoURL={oppPhoto}
+                    botId={oppSeat?.botId}
+                    coachId={g.coachId}
+                    isSelf={false}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      {oppUid && oppUid !== profile?.uid ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenFriendProfile(oppUid)}
+                          className="truncate font-semibold hover:text-emerald-600 dark:hover:text-emerald-400"
+                        >
+                          {oppName}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onReviewGame(g, uid)}
+                          className="truncate text-left font-semibold hover:text-emerald-600 dark:hover:text-emerald-400"
+                        >
+                          {oppName}
+                        </button>
+                      )}
+                      <span className="shrink-0 font-mono text-[10.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                        ({oppRating})
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                      <OpponentKindBadge game={g} side={oppSide} />
+                      <span>{g.movesCount ?? Math.ceil((g.plyCount ?? 0) / 2)}m</span>
+                      <span>
+                        {new Date(g.dateMs).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={`flex h-5 w-5 items-center justify-center rounded-[5px] font-mono text-[11px] font-bold leading-none ${chipCls}`}
+                      title={out.label}
+                    >
+                      {chipGlyph}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onReviewGame(g, uid)}
+                      className="btn-tactile rounded-lg bg-[var(--surface-subtle)] px-2.5 py-1.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-inset ring-[var(--border-hairline)] dark:text-emerald-200"
+                    >
+                      Review
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden overflow-x-auto sm:block">
+            <table className="w-full min-w-[580px] text-left text-xs">
             <thead className="border-b border-[var(--border-hairline)] bg-[var(--surface-subtle)]/60 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="w-[68px] px-3 py-2.5" aria-label="Mode" />
@@ -776,6 +865,7 @@ export function ProfileView({
             </tbody>
           </table>
         </div>
+        </>
       )}
       {opts?.onSeeMore && (
         <button
@@ -872,16 +962,28 @@ export function ProfileView({
           </div>
 
           {/* Header Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            {!profile ? (
-              <button
-                type="button"
-                onClick={() => void onSignIn()}
-                className="btn-tactile rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
-              >
-                Sign in with Google
-              </button>
-            ) : isOwnProfile ? (
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <div className="flex flex-wrap items-center gap-2">
+              {!profile ? (
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => {
+                    setSignInError(null);
+                    setSigningIn(true);
+                    void onSignIn()
+                      .catch((e: unknown) => {
+                        setSignInError(
+                          e instanceof Error ? e.message : "Google sign-in failed. Please try again."
+                        );
+                      })
+                      .finally(() => setSigningIn(false));
+                  }}
+                  className="btn-tactile rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {signingIn ? "Waiting for browser…" : "Sign in with Google"}
+                </button>
+              ) : isOwnProfile ? (
               <button
                 type="button"
                 onClick={() => setEditOpen(true)}
@@ -956,17 +1058,32 @@ export function ProfileView({
                 )}
               </>
             )}
+            </div>
+            {signInError && (
+              <p
+                role="alert"
+                className="max-w-xs rounded-lg bg-rose-500/12 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 ring-1 ring-inset ring-rose-500/25 dark:text-rose-200"
+              >
+                {signInError}
+              </p>
+            )}
           </div>
         </div>
 
         {/* Profile Sub-Tabs */}
-        <div className="mt-5 flex flex-wrap gap-1 border-t border-[var(--border-hairline)] pt-3 text-xs font-semibold">
+        <div
+          role="tablist"
+          aria-label="Profile sections"
+          className="mt-4 flex flex-nowrap gap-1 overflow-x-auto border-t border-[var(--border-hairline)] pt-3 text-xs font-semibold sm:mt-5"
+        >
           {(["overview", "games", "stats", "friends", "awards"] as ProfileTab[]).map((t) => (
             <button
               key={t}
               type="button"
+              role="tab"
+              aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={`btn-tactile rounded-lg px-3.5 py-1.5 capitalize transition-colors ${
+              className={`btn-tactile shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 capitalize transition-colors ${
                 tab === t
                   ? "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300"
                   : "text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"

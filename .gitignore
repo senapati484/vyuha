@@ -39,3 +39,11 @@ tools/results/
 # fastchess auto-generated recovery config
 /config.json
 engine/config.json
+
+# Tauri v2 generated schemas & mobile build artifacts
+src-tauri/gen/schemas/
+src-tauri/gen/android/
+src-tauri/gen/apple/
+
+# Firebase CLI deploy cache
+.firebase/

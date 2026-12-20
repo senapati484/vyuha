@@ -104,6 +104,8 @@ export function MessagesPopover({
       <div className="flex items-center border-b border-[var(--border-hairline)] text-xs font-bold">
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "messages"}
           onClick={() => setTab("messages")}
           className={`flex-1 py-2.5 transition-colors ${
             tab === "messages"
@@ -115,6 +117,8 @@ export function MessagesPopover({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "chat"}
           onClick={() => setTab("chat")}
           className={`flex-1 py-2.5 transition-colors ${
             tab === "chat"

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, JetBrains_Mono, Yatra_One } from "next/font/google";
 import "./globals.css";
 
@@ -21,10 +21,20 @@ const yatraOne = Yatra_One({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#e8e4da" },
+    { media: "(prefers-color-scheme: dark)", color: "#090d14" },
+  ],
+};
+
 export const metadata: Metadata = {
   title: "Vyuha — Chess Engine & Bot Ladder",
   description:
-    "Play against Vyuha, a from-scratch Rust chess engine compiled to WebAssembly with smooth animations, reasoning traces, adaptive bots, and win-probability game review.",
+    "Play against Vyuha, a from-scratch Rust chess engine compiled to WebAssembly and native Tauri v2 apps with smooth animations, reasoning traces, adaptive bots, and win-probability game review.",
 };
 
 export default function RootLayout({

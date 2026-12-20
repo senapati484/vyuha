@@ -104,10 +104,35 @@ textarea {
 }
 
 button:focus-visible,
+a:focus-visible,
 input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="tab"]:focus-visible,
+[role="slider"]:focus-visible,
 [role="gridcell"]:focus-visible {
   outline: 2px solid var(--accent-jade);
   outline-offset: 2px;
+}
+
+/* Native desktop/mobile WebView ergonomics */
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+.vyuha-board-touch {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Authored chess motion keyframes (GPU-composited only) */

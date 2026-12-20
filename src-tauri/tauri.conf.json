@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Vyuha",
+  "version": "0.1.0",
+  "identifier": "com.vyuha.chess",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../web/out"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Vyuha — Chess Engine & Bot Ladder",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 360,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' asset: http://asset.localhost data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' asset: http://asset.localhost data: blob: https://*.googleusercontent.com https://lh3.googleusercontent.com; media-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Game",
+    "shortDescription": "From-scratch Rust chess engine, bots, classical coaches & multiplayer.",
+    "longDescription": "Play against Vyuha, a from-scratch Rust chess engine running natively across macOS, Windows, Linux, and Android with smooth animations, reasoning traces, classical champion coaches, adaptive bots, and Firebase multiplayer.",
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["vyuha"]
+      },
+      "mobile": [
+        {
+          "scheme": ["vyuha"],
+          "host": "auth"
+        }
+      ]
+    }
+  }
+}

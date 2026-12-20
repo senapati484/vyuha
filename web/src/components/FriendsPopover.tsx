@@ -178,9 +178,15 @@ export function FriendsPopover({
       className="anim-panel-reveal flex w-[312px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-2xl"
     >
       {/* Tab Header */}
-      <div className="flex items-center border-b border-[var(--border-hairline)] text-xs font-bold">
+      <div
+        role="tablist"
+        aria-label="Friends sections"
+        className="flex items-center border-b border-[var(--border-hairline)] text-xs font-bold"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "friends"}
           onClick={() => setTab("friends")}
           className={`flex-1 py-2.5 transition-colors ${
             tab === "friends"
@@ -192,6 +198,8 @@ export function FriendsPopover({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "requests"}
           onClick={() => setTab("requests")}
           className={`flex flex-1 items-center justify-center gap-1.5 py-2.5 transition-colors ${
             tab === "requests"

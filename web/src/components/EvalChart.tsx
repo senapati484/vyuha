@@ -40,11 +40,37 @@ export function EvalChart({ plies, viewPly, onSelectPly }: EvalChartProps) {
   const activeX = xAt(activeIdx);
   const activeY = yAt(series[activeIdx]);
 
-  const handleClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const idx = Math.round(relX * total);
-    onSelectPly(idx);
+  const scrubAtClientX = (el: SVGSVGElement, clientX: number) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    onSelectPly(Math.round(relX * total));
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    scrubAtClientX(e.currentTarget, e.clientX);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    scrubAtClientX(e.currentTarget, e.clientX);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      onSelectPly(Math.max(0, activeIdx - 1));
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      onSelectPly(Math.min(total, activeIdx + 1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      onSelectPly(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      onSelectPly(total);
+    }
   };
 
   return (
@@ -55,10 +81,17 @@ export function EvalChart({ plies, viewPly, onSelectPly }: EvalChartProps) {
       </div>
       <svg
         viewBox={`0 0 ${w} ${h}`}
-        onClick={handleClick}
-        role="img"
-        aria-label="Game evaluation graph"
-        className="h-[68px] w-full cursor-pointer select-none overflow-visible"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onKeyDown={handleKeyDown}
+        tabIndex={0}
+        role="slider"
+        aria-label="Game evaluation scrubber"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={activeIdx}
+        aria-valuetext={`Ply ${activeIdx} of ${total}`}
+        className="h-[68px] w-full cursor-pointer touch-none select-none overflow-visible rounded"
       >
         {/* Background black side & midline */}
         <rect

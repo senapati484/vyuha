@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090d14" />
+    <title>Vyuha — Sign in with Google</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600;700&family=Yatra+One&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      :root {
+        color-scheme: dark;
+        --canvas: #090d14;
+        --panel: #101724;
+        --subtle: #161f30;
+        --border: rgba(255, 255, 255, 0.1);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --ink: #f8fafc;
+        --ink-muted: #94a3b8;
+        --ink-dim: #64748b;
+        --jade: #10b981;
+        --jade-deep: #0d7a5f;
+        --jade-hover: #34d399;
+        --danger: #f43f5e;
+        --danger-ink: #fecdd3;
+        --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background-color: var(--canvas);
+        color: var(--ink);
+        font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
+      ::selection {
+        background: rgba(16, 185, 129, 0.28);
+        color: var(--ink);
+      }
+
+      body {
+        position: relative;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: max(20px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+        overflow-x: hidden;
+        background-image:
+          radial-gradient(880px 460px at 50% 12%, rgba(16, 185, 129, 0.11), transparent 68%),
+          radial-gradient(640px 400px at 85% 90%, rgba(13, 122, 95, 0.08), transparent 65%);
+      }
+
+      /* Subtle architectural chessboard motif echoing the Vyuha arena */
+      .board-bg {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.045;
+        background-image:
+          linear-gradient(45deg, #10b981 25%, transparent 25%),
+          linear-gradient(-45deg, #10b981 25%, transparent 25%),
+          linear-gradient(45deg, transparent 75%, #10b981 75%),
+          linear-gradient(-45deg, transparent 75%, #10b981 75%);
+        background-size: 96px 96px;
+        background-position: 0 0, 0 48px, 48px -48px, -48px 0;
+        mask-image: radial-gradient(ellipse 68% 62% at 50% 42%, black 10%, transparent 82%);
+        -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 42%, black 10%, transparent 82%);
+      }
+
+      .shell {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        max-width: 420px;
+      }
+
+      .card {
+        width: 100%;
+        border-radius: 22px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        padding: 36px 32px 30px;
+        box-shadow:
+          0 32px 72px -26px rgba(0, 0, 0, 0.86),
+          0 1px 0 rgba(255, 255, 255, 0.05) inset;
+        animation: card-settle 280ms var(--ease-settle) both;
+      }
+
+      @keyframes card-settle {
+        from {
+          opacity: 0.01;
+          transform: translate3d(0, 8px, 0) scale(0.985);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 28px;
+      }
+
+      .emblem {
+        width: 46px;
+        height: 46px;
+        border-radius: 13px;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        background: linear-gradient(145deg, #13222d 0%, #0a121b 100%);
+        border: 1px solid rgba(16, 185, 129, 0.28);
+        box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.7);
+      }
+
+      .brand-wordmark {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .brand-devanagari {
+        font-family: "Yatra One", "Bricolage Grotesque", sans-serif;
+        font-size: 28px;
+        line-height: 1;
+        color: var(--jade-hover);
+      }
+
+      .brand-name {
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: -0.028em;
+        color: var(--ink);
+      }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: 27px;
+        font-weight: 700;
+        line-height: 1.16;
+        letter-spacing: -0.032em;
+        color: var(--ink);
+        text-wrap: balance;
+      }
+
+      .lead {
+        margin: 0 0 26px;
+        max-width: 36ch;
+        font-size: 14.5px;
+        line-height: 1.55;
+        color: var(--ink-muted);
+      }
+
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 11px;
+        width: 100%;
+        min-height: 48px;
+        padding: 12px 18px;
+        border: 0;
+        border-radius: 13px;
+        font-family: inherit;
+        font-size: 14.5px;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+          transform 110ms var(--ease-settle),
+          background-color 140ms ease,
+          border-color 140ms ease,
+          opacity 140ms ease;
+      }
+
+      .btn:focus-visible {
+        outline: 2px solid var(--jade);
+        outline-offset: 3px;
+      }
+
+      .btn:active:not(:disabled) {
+        transform: scale(0.985);
+      }
+
+      .btn:disabled {
+        opacity: 0.62;
+        cursor: wait;
+      }
+
+      .btn-google {
+        background: #f8fafc;
+        color: #0f172a;
+        border: 1px solid rgba(255, 255, 255, 0.9);
+        box-shadow: 0 8px 22px -12px rgba(0, 0, 0, 0.65);
+      }
+
+      .btn-google:hover:not(:disabled) {
+        background: #ffffff;
+      }
+
+      .btn-jade {
+        background: var(--jade);
+        color: #041e16;
+        font-weight: 700;
+        box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.62);
+      }
+
+      .btn-jade:hover:not(:disabled) {
+        background: var(--jade-hover);
+      }
+
+      .btn-quiet {
+        background: var(--subtle);
+        color: #cbd5e1;
+        border: 1px solid var(--border);
+        font-size: 13.5px;
+        min-height: 42px;
+      }
+
+      .btn-quiet:hover:not(:disabled) {
+        border-color: var(--border-strong);
+        color: var(--ink);
+      }
+
+      .spinner {
+        width: 17px;
+        height: 17px;
+        border-radius: 999px;
+        border: 2.2px solid rgba(15, 23, 42, 0.2);
+        border-top-color: #0f172a;
+        animation: spin 680ms linear infinite;
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
+      .state-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 14px;
+        margin-bottom: 18px;
+        border-radius: 13px;
+        font-size: 13.5px;
+        line-height: 1.45;
+      }
+
+      .state-ok {
+        background: rgba(16, 185, 129, 0.12);
+        border: 1px solid rgba(16, 185, 129, 0.32);
+        color: #a7f3d0;
+      }
+
+      .state-err {
+        margin-top: 14px;
+        background: rgba(244, 63, 94, 0.11);
+        border: 1px solid rgba(244, 63, 94, 0.3);
+        color: var(--danger-ink);
+        padding: 12px 14px;
+        border-radius: 12px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .state-icon {
+        width: 22px;
+        height: 22px;
+        flex-shrink: 0;
+        color: var(--jade-hover);
+      }
+
+      .divider {
+        height: 1px;
+        background: var(--border);
+        margin: 24px 0 16px;
+      }
+
+      .footnote {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--ink-dim);
+      }
+
+      .footnote svg {
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+        color: var(--ink-muted);
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      @media (max-width: 440px) {
+        .card {
+          padding: 28px 22px 24px;
+          border-radius: 18px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .card {
+          animation: none;
+        }
+        .spinner {
+          animation-duration: 1.8s;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="board-bg" aria-hidden="true"></div>
+
+    <div class="shell">
+      <main class="card">
+        <div class="brand">
+          <div class="emblem" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 100 100">
+              <path
+                d="M21 84h58l-4-11.5H25L21 84z"
+                fill="#f2ebdc"
+                stroke="#090d14"
+                stroke-width="3.6"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M31 72.5c0-13.5 5-22.5 10.5-29l-7.5 3.2c-5 2-11-1-12-6.2l13.2-13c2.4-6 7.2-11 13.5-12.5l1.2-6.5 8.5 6.2c11.8 4 17.6 17.5 17.6 34.5 0 9.8-3 17.8-7 23.3H31z"
+                fill="#f2ebdc"
+                stroke="#090d14"
+                stroke-width="3.6"
+                stroke-linejoin="round"
+              />
+              <circle cx="43.5" cy="29.5" r="3" fill="#10b981" />
+              <path
+                d="M55.5 23.5c9.8 7 13.5 21 11 40.5"
+                fill="none"
+                stroke="#10b981"
+                stroke-width="3.4"
+                stroke-linecap="round"
+              />
+            </svg>
+          </div>
+          <div class="brand-wordmark">
+            <span class="brand-devanagari" aria-hidden="true">व्यूह</span>
+            <span class="brand-name">Vyuha</span>
+          </div>
+        </div>
+
+        <h1 id="heading">Sign in to Vyuha</h1>
+        <p id="lead" class="lead">
+          Verify your Google account in the browser, then head straight back to your desktop or Android app with ratings, friends, and match history synced.
+        </p>
+
+        <div id="successBanner" class="state-row state-ok hidden" role="status">
+          <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M20 6L9 17l-5-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span id="successText">Account verified. Returning to Vyuha…</span>
+        </div>
+
+        <div class="actions">
+          <button id="goBtn" type="button" class="btn btn-google">
+            <svg id="googleIcon" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+              <path
+                fill="#EA4335"
+                d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+              />
+              <path
+                fill="#4285F4"
+                d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+              />
+              <path
+                fill="#34A853"
+                d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+              />
+            </svg>
+            <span id="btnSpinner" class="spinner hidden" aria-hidden="true"></span>
+            <span id="goLabel">Continue with Google</span>
+          </button>
+
+          <a id="returnBtn" class="btn btn-jade hidden" href="#">Return to Vyuha App</a>
+          <a id="webBtn" class="btn btn-quiet hidden" href="/">Open Vyuha on the web</a>
+        </div>
+
+        <div id="errorBox" class="state-err hidden" role="alert"></div>
+
+        <div class="divider" aria-hidden="true"></div>
+
+        <p class="footnote">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>Secured with Google OAuth. Your password is never shared with Vyuha.</span>
+        </p>
+      </main>
+    </div>
+
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+      import {
+        getAuth,
+        GoogleAuthProvider,
+        signInWithPopup,
+      } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+
+      const params = new URLSearchParams(window.location.search);
+      const state = params.get("state") || "";
+      const apiKey = params.get("apiKey") || "";
+      const authDomain = params.get("authDomain") || window.location.hostname;
+      const appId = params.get("appId") || "";
+      const projectId = params.get("projectId") || "vyuha-fd566";
+      const rawCallback = params.get("callback") || "vyuha://auth";
+
+      // Strictly allow only localhost loopback (desktop) or Vyuha's custom app scheme (Android).
+      const isLoopback = /^http:\/\/127\.0\.0\.1:\d{1,5}\/callback$/.test(rawCallback);
+      const isDeepLink = rawCallback === "vyuha://auth";
+      const safeCallback = isLoopback || isDeepLink ? rawCallback : "";
+
+      const headingEl = document.getElementById("heading");
+      const leadEl = document.getElementById("lead");
+      const successBanner = document.getElementById("successBanner");
+      const successText = document.getElementById("successText");
+      const errorBox = document.getElementById("errorBox");
+      const goBtn = document.getElementById("goBtn");
+      const googleIcon = document.getElementById("googleIcon");
+      const btnSpinner = document.getElementById("btnSpinner");
+      const goLabel = document.getElementById("goLabel");
+      const returnBtn = document.getElementById("returnBtn");
+      const webBtn = document.getElementById("webBtn");
+
+      const setLoading = (busy) => {
+        goBtn.disabled = busy;
+        googleIcon.classList.toggle("hidden", busy);
+        btnSpinner.classList.toggle("hidden", !busy);
+        goLabel.textContent = busy ? "Waiting for Google…" : "Continue with Google";
+      };
+
+      const showError = (msg) => {
+        errorBox.textContent = msg;
+        errorBox.classList.remove("hidden");
+        setLoading(false);
+      };
+
+      if (!state || !apiKey || !appId || !safeCallback) {
+        headingEl.textContent = "Open from Vyuha app";
+        leadEl.textContent =
+          "This sign-in bridge only accepts requests started from the Vyuha desktop or Android app.";
+        goBtn.classList.add("hidden");
+        webBtn.classList.remove("hidden");
+      } else {
+        const app = initializeApp({ apiKey, authDomain, appId, projectId });
+        const auth = getAuth(app);
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+
+        goBtn.addEventListener("click", async () => {
+          errorBox.classList.add("hidden");
+          setLoading(true);
+          try {
+            const result = await signInWithPopup(auth, provider);
+            const cred = GoogleAuthProvider.credentialFromResult(result);
+            if (!cred || !cred.idToken) {
+              throw new Error("Google did not return an ID token. Please try again.");
+            }
+
+            const callbackUrl = new URL(safeCallback);
+            callbackUrl.searchParams.set("state", state);
+            callbackUrl.searchParams.set("idToken", cred.idToken);
+            if (cred.accessToken) {
+              callbackUrl.searchParams.set("accessToken", cred.accessToken);
+            }
+            const target = callbackUrl.toString();
+
+            headingEl.textContent = "You're signed in";
+            leadEl.textContent = isLoopback
+              ? "Handing your session directly to the Vyuha desktop window."
+              : "Tap below if Vyuha doesn't come back automatically.";
+            successText.textContent = result.user?.email
+              ? `Verified as ${result.user.email}. Returning to Vyuha…`
+              : "Account verified. Returning to Vyuha…";
+            successBanner.classList.remove("hidden");
+            goBtn.classList.add("hidden");
+            returnBtn.href = target;
+            returnBtn.classList.remove("hidden");
+
+            window.location.href = target;
+          } catch (err) {
+            const code = err && err.code ? String(err.code) : "";
+            if (code === "auth/popup-closed-by-user") {
+              showError("Sign-in window closed before finishing. Click Continue with Google to try again.");
+            } else if (code === "auth/popup-blocked") {
+              showError("Your browser blocked the Google popup. Allow popups for this site and try again.");
+            } else {
+              showError(err && err.message ? err.message : "Sign-in cancelled or failed.");
+            }
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

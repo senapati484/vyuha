@@ -65,14 +65,14 @@ export function EditProfileModal({ open, profile, onSaved, onClose }: EditProfil
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
       }}
-      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]"
+      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 backdrop-blur-[3px] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Edit profile"
     >
       <form
         onSubmit={(e) => void submit(e)}
-        className="anim-modal-in w-full max-w-md space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 text-xs shadow-[0_28px_70px_-20px_rgba(0,0,0,0.72)]"
+        className="anim-modal-in max-h-[calc(100dvh-1.5rem)] w-full max-w-md space-y-3.5 overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 text-xs shadow-[0_28px_70px_-20px_rgba(0,0,0,0.72)] sm:p-5"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold tracking-[-0.02em]">Edit Profile</h2>

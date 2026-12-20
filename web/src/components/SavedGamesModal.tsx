@@ -58,12 +58,12 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2.5 backdrop-blur-[2px] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Saved games"
     >
-      <div className="anim-modal-in flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-5 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.7)]">
+      <div className="anim-modal-in flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 shadow-[0_28px_70px_-20px_rgba(0,0,0,0.7)] sm:max-h-[80dvh] sm:p-5">
         <div className="flex items-center justify-between">
           <div className="flex items-baseline gap-2">
             <h2 className="text-xl font-bold tracking-[-0.02em]">Saved Games</h2>

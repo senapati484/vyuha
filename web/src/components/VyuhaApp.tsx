@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { Chess } from "chess.js";
 import {
   Bell,
+  Bot,
   ChevronDown,
   ChevronFirst,
   ChevronLast,
@@ -14,10 +15,13 @@ import {
   Eye,
   EyeOff,
   Flag,
+  GraduationCap,
   Grid3x3,
   Handshake,
   History,
   Lightbulb,
+  MessageSquare,
+  Play,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -25,13 +29,14 @@ import {
   Swords,
   Undo2,
   Upload,
+  User as UserIcon,
   Users,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
+import { EngineClient, createEngineClient } from "@/engine/client";
 import { Arrow, ChessBoard, Premove } from "./ChessBoard";
-import { AuthButton } from "./AuthButton";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { ChooseCoachModal } from "./ChooseCoachModal";
 import { CustomizeModal } from "./CustomizeModal";
@@ -395,7 +400,7 @@ export function VyuhaApp() {
   const [pgnInput, setPgnInput] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
-  const workerRef = useRef<Worker | null>(null);
+  const workerRef = useRef<EngineClient | null>(null);
   const reqIdRef = useRef(0);
   const reqPurposeRef = useRef<"bot" | "hint" | "review" | "coach_after">("bot");
   const reviewStateRef = useRef<{
@@ -920,9 +925,9 @@ export function VyuhaApp() {
     applyRef.current = applyMoveToState;
   }, [applyMoveToState]);
 
-  // Boot single-threaded WASM Web Worker.
+  // Boot engine backend: native Rust IPC thread inside Tauri v2, or WASM Web Worker in browsers.
   useEffect(() => {
-    const worker = new Worker("/workers/engine-worker.js", { type: "module" });
+    const worker = createEngineClient();
     workerRef.current = worker;
 
     worker.onerror = (err) => {
@@ -2583,7 +2588,7 @@ export function VyuhaApp() {
 
   return (
     <div className={prefs.dark ? "dark" : ""}>
-      <div className="vyuha-arena flex min-h-screen bg-[var(--surface-canvas)] text-slate-900 transition-colors duration-200 dark:text-slate-100">
+      <div className="vyuha-arena flex min-h-[100dvh] bg-[var(--surface-canvas)] text-slate-900 transition-colors duration-200 dark:text-slate-100">
         {/* Screen reader live announcer */}
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
@@ -2618,8 +2623,14 @@ export function VyuhaApp() {
           challenges={challenges}
           presenceMap={presenceMap}
           onSignIn={async () => {
-            const p = await signInWithGoogle();
-            setProfile(p);
+            try {
+              const p = await signInWithGoogle();
+              setProfile(p);
+              flashToast(`Signed in as ${p.displayName}`);
+            } catch (e) {
+              flashToast(e instanceof Error ? e.message : "Google sign-in failed");
+              throw e;
+            }
           }}
           onSignOut={() => {
             void signOutUser(profile?.uid).then(() => {
@@ -2669,54 +2680,51 @@ export function VyuhaApp() {
         />
 
         {/* Right Workspace Column */}
-        <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-6">
+        <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-6">
           {/* Mobile / Tablet Slim Header */}
-          <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--surface-panel)]/90 backdrop-blur-md lg:hidden">
-            <div className="mx-auto flex h-14 items-center justify-between px-3">
-              <div className="flex items-center gap-2">
+          <header className="sticky top-0 z-40 select-none border-b border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 pt-[env(safe-area-inset-top)] backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex h-14 items-center justify-between gap-2 px-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setMainView("board");
+                  setRightMode("hub");
+                  setActiveTab("moves");
+                }}
+                className="flex shrink-0 items-center gap-1.5 text-left"
+              >
                 <span
-                  className="font-mark text-[25px] leading-none text-emerald-600 dark:text-emerald-400"
+                  className="font-mark text-[24px] leading-none text-emerald-600 dark:text-emerald-400"
                   aria-hidden="true"
                 >
                   व्यूह
                 </span>
-                <h1 className="text-[16px] font-bold tracking-[-0.025em]">Vyuha</h1>
-              </div>
+                <span className="text-[15px] font-bold tracking-[-0.025em]">Vyuha</span>
+              </button>
 
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnlineLobbyTab("quick");
-                    setShowOnlineLobby(true);
-                  }}
-                  aria-label="Play Online"
-                  className="btn-tactile rounded-lg bg-sky-600/12 p-2 text-sky-700 ring-1 ring-sky-500/30 dark:text-sky-300"
-                >
-                  <Swords className="h-4 w-4" />
-                </button>
-                <AuthButton
-                  profile={profile}
-                  loading={authLoading}
-                  onSignIn={async () => {
-                    const p = await signInWithGoogle();
-                    setProfile(p);
-                  }}
-                  onSignOut={async () => {
-                    await signOutUser(profile?.uid);
-                    setProfile(null);
-                  }}
-                />
+              <div className="flex items-center gap-0.5">
                 <button
                   type="button"
                   data-popover-trigger="true"
                   onClick={() => setRailPopover(railPopover === "friends" ? null : "friends")}
                   aria-label="Friends"
-                  className="btn-tactile relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                  className="btn-tactile relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
                 >
                   <Users className="h-4 w-4" />
                   {friendRequests.length > 0 && (
-                    <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500" />
+                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-popover-trigger="true"
+                  onClick={() => setRailPopover(railPopover === "messages" ? null : "messages")}
+                  aria-label="Messages"
+                  className="btn-tactile relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                >
+                  <MessageSquare className="h-4 w-4" />
+                  {inbox.some((i) => (i.unread || 0) > 0) && (
+                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500" />
                   )}
                 </button>
                 <button
@@ -2724,18 +2732,18 @@ export function VyuhaApp() {
                   data-popover-trigger="true"
                   onClick={() => setRailPopover(railPopover === "notifications" ? null : "notifications")}
                   aria-label="Notifications"
-                  className="btn-tactile relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                  className="btn-tactile relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
                 >
                   <Bell className="h-4 w-4" />
                   {notifications.some((n) => !n.read) || challenges.length > 0 ? (
-                    <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500" />
+                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500" />
                   ) : null}
                 </button>
                 <button
                   type="button"
                   aria-label="Saved games"
                   onClick={() => void handleOpenSaved()}
-                  className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                  className="btn-tactile flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
                 >
                   <History className="h-4 w-4" />
                 </button>
@@ -2743,7 +2751,7 @@ export function VyuhaApp() {
                   type="button"
                   aria-label="Customize board and pieces"
                   onClick={() => setShowCustomize(true)}
-                  className="btn-tactile rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+                  className="btn-tactile flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
                 >
                   <SlidersHorizontal className="h-4 w-4" />
                 </button>
@@ -2756,10 +2764,11 @@ export function VyuhaApp() {
                     setModalAdaptive(adaptive.enabled);
                     setShowNewGame(true);
                   }}
-                  className="btn-tactile ml-1 flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                  aria-label="New game"
+                  className="btn-tactile ml-1 flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-xs font-bold text-white"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Play
+                  New
                 </button>
               </div>
             </div>
@@ -2780,8 +2789,14 @@ export function VyuhaApp() {
               localBotProgress={localBotProgress}
               onBack={() => setMainView("board")}
               onSignIn={async () => {
-                const p = await signInWithGoogle();
-                setProfile(p);
+                try {
+                  const p = await signInWithGoogle();
+                  setProfile(p);
+                  flashToast(`Signed in as ${p.displayName}`);
+                } catch (e) {
+                  flashToast(e instanceof Error ? e.message : "Google sign-in failed");
+                  throw e;
+                }
               }}
               onProfileUpdated={(next) => setProfile(next)}
               onOpenCustomize={() => setShowCustomize(true)}
@@ -2820,7 +2835,7 @@ export function VyuhaApp() {
           <section className="flex flex-col gap-2.5">
             {renderStrip(topColor, topIsBot)}
 
-            <div className="relative z-20 flex gap-2">
+            <div className="relative z-20 flex gap-1.5 sm:gap-2">
               <EvalBar
                 whiteCp={isOnlineFairPlayLock ? 0 : evalBarData.whiteCp}
                 mateWhite={isOnlineFairPlayLock ? null : evalBarData.mateWhite}
@@ -3035,7 +3050,10 @@ export function VyuhaApp() {
           </section>
 
           {/* Streamlined Right Panel (Full Bots/Coach Picker OR 3-Tab Analysis) */}
-          <aside className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 shadow-[0_10px_32px_-18px_rgba(15,23,42,0.28)] dark:shadow-[0_14px_40px_-18px_rgba(0,0,0,0.65)] lg:h-0 lg:min-h-full lg:overflow-hidden`}>
+          <aside
+            id="vyuha-side-panel"
+            className={`${zenMode ? "lg:hidden" : "flex"} flex-col gap-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-[0_10px_32px_-18px_rgba(15,23,42,0.28)] sm:p-4 dark:shadow-[0_14px_40px_-18px_rgba(0,0,0,0.65)] lg:h-0 lg:min-h-full lg:overflow-hidden`}
+          >
             {!isOnlineMode && rightMode === "bots" ? (
               <PlayBotsPanel
                 selectedBot={modalBot}
@@ -3815,8 +3833,8 @@ export function VyuhaApp() {
               </button>
             </div>
 
-            {/* Desktop Action Bar */}
-            <div className="hidden grid-cols-5 gap-1.5 border-t border-[var(--border-hairline)] pt-2.5 lg:grid">
+            {/* Game Action Bar (all viewports) */}
+            <div className="grid grid-cols-5 gap-1.5 border-t border-[var(--border-hairline)] pt-2.5">
               <button
                 type="button"
                 title="Hint (H)"
@@ -3957,61 +3975,100 @@ export function VyuhaApp() {
         </main>
           )}
 
-        {/* Mobile Bottom Thumb-Zone Dock */}
+        {/* Mobile Bottom App Navigation Bar */}
         <nav
-          aria-label="Game actions"
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 px-2 py-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+          aria-label="Primary mobile navigation"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-1 border-t border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
         >
           <button
             type="button"
-            onClick={handleHint}
-            disabled={isOnlineFairPlayLock || !engineReady || !isGameActive || chessNow.turn() !== effectiveMyColor}
-            className="btn-tactile flex flex-col items-center py-1 text-[10px] font-semibold disabled:opacity-40"
+            aria-current={mainView === "board" && rightMode === "hub" ? "page" : undefined}
+            onClick={() => {
+              setMainView("board");
+              setRightMode("hub");
+              setActiveTab("moves");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className={`btn-tactile relative flex flex-col items-center rounded-xl py-1.5 text-[10px] font-semibold transition-colors ${
+              mainView === "board" && rightMode === "hub"
+                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
           >
-            <Lightbulb className="mb-0.5 h-4 w-4" />
-            Hint
+            <Play className="mb-0.5 h-4 w-4" />
+            Play
           </button>
           <button
             type="button"
-            onClick={handleTakeback}
-            disabled={isOnlineFairPlayLock || uciMoves.length === 0}
-            className="btn-tactile flex flex-col items-center py-1 text-[10px] font-semibold disabled:opacity-40"
+            aria-current={mainView === "board" && rightMode === "bots" ? "page" : undefined}
+            onClick={() => {
+              setMainView("board");
+              setModalBot(bot);
+              setModalColor(playerColor);
+              setModalTc(tc);
+              setModalAdaptive(adaptive.enabled);
+              setRightMode("bots");
+              setActiveTab("moves");
+              requestAnimationFrame(() =>
+                document.getElementById("vyuha-side-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })
+              );
+            }}
+            className={`btn-tactile relative flex flex-col items-center rounded-xl py-1.5 text-[10px] font-semibold transition-colors ${
+              mainView === "board" && rightMode === "bots"
+                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
           >
-            <Undo2 className="mb-0.5 h-4 w-4" />
-            Undo
+            <Bot className="mb-0.5 h-4 w-4" />
+            Bots
           </button>
           <button
             type="button"
-            onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-            className="btn-tactile flex flex-col items-center py-1 text-[10px] font-semibold"
+            aria-current={mainView === "board" && rightMode === "coach" ? "page" : undefined}
+            onClick={() => {
+              setMainView("board");
+              setRightMode("coach");
+              setActiveTab("moves");
+              requestAnimationFrame(() =>
+                document.getElementById("vyuha-side-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })
+              );
+            }}
+            className={`btn-tactile relative flex flex-col items-center rounded-xl py-1.5 text-[10px] font-semibold transition-colors ${
+              mainView === "board" && rightMode === "coach"
+                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
           >
-            <RotateCcw className="mb-0.5 h-4 w-4" />
-            Flip
-          </button>
-          <button
-            type="button"
-            onClick={() => selectTab("why")}
-            className="btn-tactile relative flex flex-col items-center py-1 text-[10px] font-semibold"
-          >
-            <Sparkles className="mb-0.5 h-4 w-4" />
-            {isOnlineMode ? "Chat" : "Why?"}
-            {!isOnlineMode && hasUnreadTrace && (
-              <span className="absolute left-1/2 top-1 h-1.5 w-1.5 translate-x-2 rounded-full bg-emerald-500" />
-            )}
+            <GraduationCap className="mb-0.5 h-4 w-4" />
+            Coach
           </button>
           <button
             type="button"
             onClick={() => {
-              setModalColor(playerColor);
-              setModalBot(bot);
-              setModalTc(tc);
-              setModalAdaptive(adaptive.enabled);
-              setShowNewGame(true);
+              setMainView("board");
+              setOnlineLobbyTab("quick");
+              setShowOnlineLobby(true);
             }}
-            className="btn-tactile flex flex-col items-center py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+            className="btn-tactile relative flex flex-col items-center rounded-xl py-1.5 text-[10px] font-semibold text-slate-600 transition-colors dark:text-slate-300"
           >
-            <Plus className="mb-0.5 h-4 w-4" />
-            New
+            <Swords className="mb-0.5 h-4 w-4" />
+            Online
+            {onlineCount > 0 && (
+              <span className="absolute right-2.5 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            )}
+          </button>
+          <button
+            type="button"
+            aria-current={mainView === "profile" ? "page" : undefined}
+            onClick={() => void handleOpenProfile()}
+            className={`btn-tactile relative flex flex-col items-center rounded-xl py-1.5 text-[10px] font-semibold transition-colors ${
+              mainView === "profile"
+                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <UserIcon className={`mb-0.5 h-4 w-4 ${authLoading ? "animate-pulse opacity-60" : ""}`} />
+            Profile
           </button>
         </nav>
 
@@ -4166,8 +4223,14 @@ export function VyuhaApp() {
           onlineCount={onlineCount}
           onClose={() => setShowOnlineLobby(false)}
           onSignIn={async () => {
-            const p = await signInWithGoogle();
-            setProfile(p);
+            try {
+              const p = await signInWithGoogle();
+              setProfile(p);
+              flashToast(`Signed in as ${p.displayName}`);
+            } catch (e) {
+              flashToast(e instanceof Error ? e.message : "Google sign-in failed");
+              throw e;
+            }
           }}
           onEnterGame={enterOnlineGame}
         />

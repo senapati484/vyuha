@@ -1,0 +1,29 @@
+[package]
+name = "vyuha-app"
+version = "0.1.0"
+description = "Vyuha — Cross-platform chess engine, bot ladder, coach & multiplayer app (Tauri v2)."
+authors = ["Sayan Senapati"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "vyuha_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-deep-link = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+vyuha-core = { path = "../engine/crates/vyuha-core" }
+vyuha-search = { path = "../engine/crates/vyuha-search" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

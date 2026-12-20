@@ -1,7 +1,8 @@
-.PHONY: test test-release build perft bench wasm web web-build check clean
+.PHONY: test test-release build perft bench wasm web web-build check clean tauri-dev tauri-build tauri-android tauri-icons
 
 ENGINE_DIR := engine
 WEB_DIR := web
+TAURI_BIN := web/node_modules/.bin/tauri
 
 test:
 	cd $(ENGINE_DIR) && cargo test --workspace
@@ -29,6 +30,18 @@ web-build:
 
 check: test
 	cd $(WEB_DIR) && npm run lint
+
+tauri-icons:
+	$(TAURI_BIN) icon src-tauri/app-icon.png
+
+tauri-dev:
+	$(TAURI_BIN) dev
+
+tauri-build:
+	$(TAURI_BIN) build
+
+tauri-android:
+	NDK_HOME="$$ANDROID_HOME/ndk/27.1.12297006" JAVA_HOME="/opt/homebrew/opt/openjdk@21" $(TAURI_BIN) android build --apk
 
 clean:
 	cd $(ENGINE_DIR) && cargo clean
