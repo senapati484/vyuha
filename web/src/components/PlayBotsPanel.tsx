@@ -151,7 +151,7 @@ export function PlayBotsPanel({
           >
             <span className="flex items-center gap-1.5">
               <GraduationCap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              Legend Coaches
+              World Champions &amp; Coaches
             </span>
             <span className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-700 tabular-nums dark:text-emerald-300">
               {LEGEND_BOTS.length} legends

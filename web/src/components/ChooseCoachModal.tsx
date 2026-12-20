@@ -131,7 +131,7 @@ export function ChooseCoachModal({
               Choose Your Coach
             </h2>
             <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
-              8 Legend archetypes · unique styles, openings &amp; voices
+              8 World Champions &amp; legends · authentic styles, openings &amp; voices
             </p>
           </div>
           <button
@@ -160,12 +160,15 @@ export function ChooseCoachModal({
             />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="text-sm font-bold">{previewCoach.name}</span>
-                  <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums dark:bg-white/10">
-                    {previewCoach.botElo}
-                  </span>
-                </div>
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="text-sm font-bold">{previewCoach.name}</span>
+                    <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums dark:bg-white/10">
+                      {previewCoach.botElo}
+                    </span>
+                    <span className="hidden font-mono text-[9.5px] text-slate-500 sm:inline dark:text-slate-400">
+                      {previewCoach.era}
+                    </span>
+                  </div>
                 <button
                   type="button"
                   onClick={() => speakPreview(previewCoach)}
