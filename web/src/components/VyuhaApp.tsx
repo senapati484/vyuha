@@ -1209,10 +1209,10 @@ export function VyuhaApp() {
           const jitter = ((msg.reqId * 137 + bm.charCodeAt(0) * 31 + bm.charCodeAt(2) * 17) % 100) / 100;
           const minThinkBeat =
             curTc.baseSec === 0 || curTc.baseSec >= 600
-              ? Math.round(920 + jitter * 820) // 0.92s – 1.74s natural rapid/casual pause
+              ? Math.round(480 + jitter * 370) // 0.48s – 0.85s crisp rapid/casual pause
               : curTc.baseSec <= 60
-              ? Math.round(220 + jitter * 200) // 0.22s – 0.42s bullet tempo
-              : Math.round(480 + jitter * 440); // 0.48s – 0.92s blitz tempo
+              ? Math.round(120 + jitter * 120) // 0.12s – 0.24s bullet tempo
+              : Math.round(280 + jitter * 220); // 0.28s – 0.50s blitz tempo
           const sincePlayer =
             lastPlayerMoveAtRef.current > 0 ? performance.now() - lastPlayerMoveAtRef.current : 200;
           const waitMs =
@@ -1280,10 +1280,10 @@ export function VyuhaApp() {
         const bookJitter = ((uciMoves.length * 97 + legendId.charCodeAt(0) * 19) % 100) / 100;
         const bookPause =
           tc.baseSec > 0 && tc.baseSec <= 60
-            ? Math.round(240 + bookJitter * 160)
+            ? Math.round(120 + bookJitter * 100)
             : tc.baseSec > 0 && tc.baseSec <= 180
-            ? Math.round(460 + bookJitter * 320)
-            : Math.round(720 + bookJitter * 480);
+            ? Math.round(260 + bookJitter * 180)
+            : Math.round(420 + bookJitter * 230);
         const waitMs = animModeRef.current === "off" ? 0 : bookPause;
         if (botDelayTimerRef.current !== null) window.clearTimeout(botDelayTimerRef.current);
         botDelayTimerRef.current = window.setTimeout(() => {
