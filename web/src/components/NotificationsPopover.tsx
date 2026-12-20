@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { Bell, CheckCheck, Swords, UserCheck, UserPlus } from "lucide-react";
-import { markAllNotificationsRead, markNotificationRead } from "@/lib/socialService";
+import { Bell, CheckCheck, Swords, UserCheck, UserPlus, X } from "lucide-react";
+import {
+  deleteNotification,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from "@/lib/socialService";
 import { ChallengeEntry, NotificationItem, UserProfile } from "@/lib/onlineTypes";
 
 interface NotificationsPopoverProps {
@@ -10,7 +14,8 @@ interface NotificationsPopoverProps {
   notifications: NotificationItem[];
   challenges: ChallengeEntry[];
   onSignIn: () => Promise<void>;
-  onAcceptChallenge: (inviteCode: string) => void;
+  onAcceptChallenge: (inviteCode: string, challengeId?: string, notifId?: string) => void;
+  onDeclineChallenge: (challenge: ChallengeEntry) => void;
   onOpenRequests: () => void;
   onClose: () => void;
 }
@@ -29,13 +34,22 @@ export function NotificationsPopover({
   challenges,
   onSignIn,
   onAcceptChallenge,
+  onDeclineChallenge,
   onOpenRequests,
   onClose,
 }: NotificationsPopoverProps) {
   const [onlyUnread, setOnlyUnread] = useState(false);
 
-  const visible = onlyUnread ? notifications.filter((n) => !n.read) : notifications;
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  // Deduplicate challenge notifications already shown in the live pinned Challenges card above.
+  const activeChallengeCodes = new Set(challenges.map((ch) => ch.inviteCode));
+  const dedupedNotifications = notifications.filter(
+    (n) => !(n.type === "challenge" && n.inviteCode && activeChallengeCodes.has(n.inviteCode))
+  );
+
+  const visible = onlyUnread
+    ? dedupedNotifications.filter((n) => !n.read)
+    : dedupedNotifications;
+  const unreadCount = dedupedNotifications.filter((n) => !n.read).length;
 
   return (
     <div
@@ -48,8 +62,8 @@ export function NotificationsPopover({
         {unreadCount > 0 && profile && (
           <button
             type="button"
-            onClick={() => void markAllNotificationsRead(profile.uid, notifications)}
-            className="flex items-center gap-1 text-[10.5px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+            onClick={() => void markAllNotificationsRead(profile.uid, dedupedNotifications)}
+            className="flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
           >
             <CheckCheck className="h-3.5 w-3.5" />
             Mark all read
@@ -76,31 +90,45 @@ export function NotificationsPopover({
       ) : (
         <>
           <div className="max-h-[340px] flex-1 overflow-y-auto p-2">
-            {/* Active Pending Challenges pinned at top */}
+            {/* Active single-use pending challenges pinned at top */}
             {challenges.length > 0 && (
               <div className="mb-2 space-y-1.5">
                 {challenges.slice(0, 3).map((ch) => (
                   <div
                     key={ch.id}
-                    className="rounded-xl bg-emerald-500/10 p-2.5 ring-1 ring-emerald-500/30"
+                    className="rounded-xl bg-emerald-500/10 p-2.5 ring-1 ring-inset ring-emerald-500/30"
                   >
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <Swords className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span className="truncate">{ch.fromName} challenged you</span>
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Swords className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span className="truncate">{ch.fromName} challenged you</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[9.5px] font-normal text-slate-500 dark:text-slate-400">
+                        {relTime(ch.createdAt)}
+                      </span>
                     </div>
                     <p className="mt-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
-                      {Math.round(ch.baseSec / 60)}+{ch.incSec} · {ch.fromRating}
+                      {Math.round(ch.baseSec / 60)}+{ch.incSec} · {ch.fromRating} · single-use invite
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAcceptChallenge(ch.inviteCode);
-                        onClose();
-                      }}
-                      className="btn-tactile mt-2 w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
-                    >
-                      Accept &amp; Play
-                    </button>
+                    <div className="mt-2 flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAcceptChallenge(ch.inviteCode, ch.id);
+                          onClose();
+                        }}
+                        className="btn-tactile flex-1 rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                      >
+                        Accept &amp; Play
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeclineChallenge(ch)}
+                        className="btn-tactile rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-500/20 dark:text-rose-200"
+                      >
+                        Decline
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -131,7 +159,17 @@ export function NotificationsPopover({
                         {n.type === "dm" && <Bell className="h-3.5 w-3.5" />}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="leading-snug text-slate-800 dark:text-slate-100">{n.text}</p>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="leading-snug text-slate-800 dark:text-slate-100">{n.text}</p>
+                          <button
+                            type="button"
+                            aria-label="Dismiss notification"
+                            onClick={() => void deleteNotification(profile.uid, n.id)}
+                            className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
                         <div className="mt-1 flex items-center justify-between gap-2">
                           <span className="font-mono text-[9.5px] text-slate-500 dark:text-slate-400">
                             {relTime(n.createdAt)}
@@ -141,11 +179,10 @@ export function NotificationsPopover({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  void markNotificationRead(profile.uid, n.id);
-                                  onAcceptChallenge(n.inviteCode!);
+                                  onAcceptChallenge(n.inviteCode!, undefined, n.id);
                                   onClose();
                                 }}
-                                className="font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+                                className="font-bold text-emerald-700 hover:underline dark:text-emerald-400"
                               >
                                 Accept &amp; Play
                               </button>
@@ -157,7 +194,7 @@ export function NotificationsPopover({
                                   void markNotificationRead(profile.uid, n.id);
                                   onOpenRequests();
                                 }}
-                                className="font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+                                className="font-bold text-emerald-700 hover:underline dark:text-emerald-400"
                               >
                                 View
                               </button>

@@ -516,20 +516,24 @@ export async function joinInviteByCode(
   if (!inviteSnap.exists()) throw new Error("Invite code not found.");
   const invite = inviteSnap.val() as { gameId: string; creatorUid: string; status: string };
 
-  if (invite.creatorUid === profile.uid) {
-    return invite.gameId;
-  }
-
   const gameRef = ref(fb.db, `games/${invite.gameId}`);
   const gameSnap = await get(gameRef);
   if (!gameSnap.exists()) throw new Error("Room no longer exists.");
   const game = gameSnap.val() as OnlineGame;
 
+  if (game.status === "finished" || game.status === "aborted") {
+    throw new Error("This challenge match has already ended.");
+  }
+
+  if (invite.creatorUid === profile.uid) {
+    return invite.gameId;
+  }
+
   if (game.white?.uid === profile.uid || game.black?.uid === profile.uid) {
     return invite.gameId;
   }
-  if (game.status !== "waiting") {
-    throw new Error("That game already started.");
+  if (invite.status !== "open" || game.status !== "waiting") {
+    throw new Error("This challenge link has already been used.");
   }
 
   const category = categoryForTimeControl(game.baseSec, game.incSec);

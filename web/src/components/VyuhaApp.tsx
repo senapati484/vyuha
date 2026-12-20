@@ -80,6 +80,8 @@ import {
   acceptFriendRequest,
   cancelFriendRequest,
   challengeFriend,
+  declineChallenge,
+  dismissChallenge,
   fetchPublicProfile,
   saveCoachPrefs,
   sendFriendRequest,
@@ -809,8 +811,8 @@ export function VyuhaApp() {
         lastPlayerMoveAtRef.current = performance.now();
       }
 
-      // Align sound cue with landing beat of piece glide (normal 260ms, snappy 130ms, off 0ms).
-      const soundDelay = animModeRef.current === "normal" ? 190 : animModeRef.current === "snappy" ? 90 : 0;
+      // Align sound cue with landing beat of piece glide (normal 340ms, snappy 165ms, off 0ms).
+      const soundDelay = animModeRef.current === "normal" ? 255 : animModeRef.current === "snappy" ? 120 : 0;
       const emitSound = (kind: Parameters<typeof playSound>[0]) => {
         if (soundDelay === 0) playSound(kind, soundRef.current);
         else setTimeout(() => playSound(kind, soundRef.current), soundDelay);
@@ -901,7 +903,7 @@ export function VyuhaApp() {
         const queued = premoveRef.current;
         if (queued && !c.isGameOver()) {
           if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
-          const pmWait = animModeRef.current === "normal" ? 270 : animModeRef.current === "snappy" ? 135 : 0;
+          const pmWait = animModeRef.current === "normal" ? 350 : animModeRef.current === "snappy" ? 175 : 0;
           premoveTimerRef.current = window.setTimeout(() => {
             premoveTimerRef.current = null;
             setPremove(null);
@@ -1582,7 +1584,7 @@ export function VyuhaApp() {
         const queued = premoveRef.current;
         if (queued && game.status === "active" && game.turn === myColor && myUid) {
           if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
-          const pmWait = animModeRef.current === "normal" ? 270 : animModeRef.current === "snappy" ? 135 : 0;
+          const pmWait = animModeRef.current === "normal" ? 350 : animModeRef.current === "snappy" ? 175 : 0;
           premoveTimerRef.current = window.setTimeout(() => {
             premoveTimerRef.current = null;
             setPremove(null);
@@ -2006,19 +2008,47 @@ export function VyuhaApp() {
   );
 
   const handleAcceptChallenge = useCallback(
-    async (inviteCode: string) => {
+    async (inviteCode: string, challengeId?: string, notifId?: string) => {
       if (!profileRef.current) {
         flashToast("Sign in first to accept challenges");
         return;
       }
+      const myUid = profileRef.current.uid;
+      // Single-use invite link: immediately remove pending card & matching notifications.
+      setChallenges((prev) =>
+        prev.filter((c) => c.inviteCode !== inviteCode && c.id !== challengeId)
+      );
+      setNotifications((prev) =>
+        prev.filter(
+          (n) =>
+            n.id !== notifId && !(n.type === "challenge" && n.inviteCode === inviteCode)
+        )
+      );
+      void dismissChallenge(myUid, inviteCode, challengeId, notifId);
       try {
         const gameId = await joinInviteByCode(profileRef.current, inviteCode);
         enterOnlineGame(gameId);
       } catch (err) {
-        flashToast(err instanceof Error ? err.message : "Challenge expired or unavailable");
+        flashToast(err instanceof Error ? err.message : "Challenge expired or already played");
       }
     },
     [enterOnlineGame, flashToast]
+  );
+
+  const handleDeclineChallenge = useCallback(
+    async (challenge: ChallengeEntry) => {
+      if (!profileRef.current) return;
+      const myUid = profileRef.current.uid;
+      setChallenges((prev) => prev.filter((c) => c.id !== challenge.id));
+      setNotifications((prev) =>
+        prev.filter(
+          (n) => !(n.type === "challenge" && n.inviteCode === challenge.inviteCode)
+        )
+      );
+      await declineChallenge(myUid, challenge);
+      flashToast("Challenge declined");
+    },
+    [flashToast]
   );
 
   const handleMessageFriend = useCallback((friend: FriendEntry) => {
@@ -2557,7 +2587,8 @@ export function VyuhaApp() {
           onShowShortcuts={() => setShowShortcuts(true)}
           onChallengeFriend={(uid) => void handleChallengeFriend(uid)}
           onMessageFriend={handleMessageFriend}
-          onAcceptChallenge={(code) => void handleAcceptChallenge(code)}
+          onAcceptChallenge={(code, cid, nid) => void handleAcceptChallenge(code, cid, nid)}
+          onDeclineChallenge={(ch) => void handleDeclineChallenge(ch)}
         />
 
         {/* Right Workspace Column */}

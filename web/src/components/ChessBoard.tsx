@@ -908,8 +908,12 @@ export function ChessBoard({
           const liftClass =
             tp.flightKey && durationMs > 0
               ? tp.isKnightHop
-                ? "anim-knight-hop"
-                : "anim-piece-lift"
+                ? tp.flightKey % 2 === 0
+                  ? "anim-knight-hop-a"
+                  : "anim-knight-hop-b"
+                : tp.flightKey % 2 === 0
+                ? "anim-piece-lift-a"
+                : "anim-piece-lift-b"
               : "";
 
           return (
@@ -924,7 +928,6 @@ export function ChessBoard({
               }}
             >
               <div
-                key={tp.flightKey ?? "rest"}
                 className={`flex h-full w-full items-center justify-center ${liftClass}`}
               >
                 {renderPieceGlyph(

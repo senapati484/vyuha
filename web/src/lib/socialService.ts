@@ -466,6 +466,7 @@ export async function challengeFriend(
 ): Promise<{ gameId: string; code: string }> {
   const fb = getFirebaseClient();
   if (!fb) throw new Error("Firebase not configured.");
+  if (me.uid === friendUid) throw new Error("You cannot challenge yourself.");
   const { gameId, code } = await createInviteRoom(me, baseSec, incSec, "random");
   const cat = categoryForTimeControl(baseSec, incSec);
   const chalRef = push(ref(fb.db, `challenges/${friendUid}`));
@@ -496,24 +497,113 @@ export async function challengeFriend(
   return { gameId, code };
 }
 
+const CHALLENGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+async function isInviteOpen(code?: string | null, createdAt?: number): Promise<boolean> {
+  if (!code) return false;
+  if (createdAt && Date.now() - createdAt > CHALLENGE_MAX_AGE_MS) return false;
+  const fb = getFirebaseClient();
+  if (!fb) return false;
+  try {
+    const snap = await get(ref(fb.db, `invites/${code}/status`));
+    return snap.exists() && snap.val() === "open";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Single-use cleanup: atomically removes pending challenge entries AND matching
+ * challenge notifications for a given invite code / IDs once accepted, declined, or expired.
+ */
+export async function dismissChallenge(
+  myUid: string,
+  inviteCode?: string | null,
+  challengeId?: string | null,
+  notifId?: string | null
+): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  const patch: Record<string, null> = {};
+  if (challengeId) patch[`challenges/${myUid}/${challengeId}`] = null;
+  if (notifId) patch[`notifications/${myUid}/${notifId}`] = null;
+
+  if (inviteCode) {
+    const [chalSnap, notifSnap] = await Promise.all([
+      get(ref(fb.db, `challenges/${myUid}`)).catch(() => null),
+      get(ref(fb.db, `notifications/${myUid}`)).catch(() => null),
+    ]);
+    if (chalSnap?.exists()) {
+      chalSnap.forEach((child) => {
+        const val = child.val() as Partial<ChallengeEntry>;
+        if (val.inviteCode === inviteCode) {
+          patch[`challenges/${myUid}/${child.key}`] = null;
+        }
+      });
+    }
+    if (notifSnap?.exists()) {
+      notifSnap.forEach((child) => {
+        const val = child.val() as Partial<NotificationItem>;
+        if (val.type === "challenge" && val.inviteCode === inviteCode) {
+          patch[`notifications/${myUid}/${child.key}`] = null;
+        }
+      });
+    }
+  }
+
+  if (Object.keys(patch).length > 0) {
+    await update(ref(fb.db), patch).catch(() => {});
+  }
+}
+
+export async function declineChallenge(myUid: string, ch: ChallengeEntry): Promise<void> {
+  await dismissChallenge(myUid, ch.inviteCode, ch.id);
+}
+
+export async function deleteNotification(myUid: string, notifId: string): Promise<void> {
+  const fb = getFirebaseClient();
+  if (!fb) return;
+  await remove(ref(fb.db, `notifications/${myUid}/${notifId}`)).catch(() => {});
+}
+
 export function subscribeIncomingChallenges(
   uid: string,
   cb: (list: ChallengeEntry[]) => void
 ): () => void {
   const fb = getFirebaseClient();
   if (!fb) return () => {};
+  let reqSeq = 0;
   return onValue(ref(fb.db, `challenges/${uid}`), (snap) => {
+    const mySeq = ++reqSeq;
     if (!snap.exists()) {
       cb([]);
       return;
     }
-    const items: ChallengeEntry[] = [];
+    const raw: ChallengeEntry[] = [];
+    const staleIds: string[] = [];
     snap.forEach((child) => {
       const val = child.val() as Omit<ChallengeEntry, "id">;
-      if (val.status === "pending") items.push({ id: child.key!, ...val });
+      if (val.status === "pending") raw.push({ id: child.key!, ...val });
+      else staleIds.push(child.key!);
     });
-    items.sort((a, b) => b.createdAt - a.createdAt);
-    cb(items);
+    void (async () => {
+      const live: ChallengeEntry[] = [];
+      const patch: Record<string, null> = {};
+      for (const id of staleIds) patch[`challenges/${uid}/${id}`] = null;
+      await Promise.all(
+        raw.map(async (item) => {
+          const ok = await isInviteOpen(item.inviteCode, item.createdAt);
+          if (ok) live.push(item);
+          else patch[`challenges/${uid}/${item.id}`] = null;
+        })
+      );
+      if (Object.keys(patch).length > 0) {
+        void update(ref(fb.db), patch).catch(() => {});
+      }
+      if (mySeq !== reqSeq) return;
+      live.sort((a, b) => b.createdAt - a.createdAt);
+      cb(live);
+    })();
   });
 }
 
@@ -635,19 +725,41 @@ export function subscribeNotifications(
 ): () => void {
   const fb = getFirebaseClient();
   if (!fb) return () => {};
+  let reqSeq = 0;
   return onValue(
     query(ref(fb.db, `notifications/${uid}`), orderByChild("createdAt"), limitToLast(35)),
     (snap) => {
+      const mySeq = ++reqSeq;
       if (!snap.exists()) {
         cb([]);
         return;
       }
-      const items: NotificationItem[] = [];
+      const raw: NotificationItem[] = [];
       snap.forEach((child) => {
-        items.push({ id: child.key!, ...(child.val() as Omit<NotificationItem, "id">) });
+        raw.push({ id: child.key!, ...(child.val() as Omit<NotificationItem, "id">) });
       });
-      items.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-      cb(items);
+      void (async () => {
+        const live: NotificationItem[] = [];
+        const patch: Record<string, null> = {};
+        await Promise.all(
+          raw.map(async (item) => {
+            if (item.type === "challenge") {
+              const ok = await isInviteOpen(item.inviteCode, item.createdAt);
+              if (!ok) {
+                patch[`notifications/${uid}/${item.id}`] = null;
+                return;
+              }
+            }
+            live.push(item);
+          })
+        );
+        if (Object.keys(patch).length > 0) {
+          void update(ref(fb.db), patch).catch(() => {});
+        }
+        if (mySeq !== reqSeq) return;
+        live.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        cb(live);
+      })();
     }
   );
 }

@@ -297,13 +297,68 @@ input:focus-visible,
   animation: chart-draw 380ms var(--ease-settle) both;
 }
 
-.anim-piece-lift {
-  animation: piece-glide-lift var(--piece-anim-ms, 260ms) var(--ease-settle) both;
+@keyframes piece-glide-lift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.22));
+  }
+  42% {
+    transform: translate3d(0, -5.5%, 0) scale(1.1);
+    filter: drop-shadow(0 10px 11px rgba(0, 0, 0, 0.36));
+  }
+  82% {
+    transform: translate3d(0, 0.8%, 0) scale(0.99);
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.24));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.22));
+  }
+}
+
+@keyframes piece-knight-hop-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.22));
+  }
+  45% {
+    transform: translate3d(0, -16%, 0) scale(1.18);
+    filter: drop-shadow(0 15px 15px rgba(0, 0, 0, 0.42));
+  }
+  84% {
+    transform: translate3d(0, 1.2%, 0) scale(0.985);
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.26));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.22));
+  }
+}
+
+.piece-glide {
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.anim-piece-lift,
+.anim-piece-lift-a {
+  animation: piece-glide-lift var(--piece-anim-ms, 340ms) var(--ease-settle) both;
   will-change: transform, filter;
 }
 
-.anim-knight-hop {
-  animation: piece-knight-hop calc(var(--piece-anim-ms, 260ms) * 1.12) var(--ease-settle) both;
+.anim-piece-lift-b {
+  animation: piece-glide-lift-b var(--piece-anim-ms, 340ms) var(--ease-settle) both;
+  will-change: transform, filter;
+}
+
+.anim-knight-hop,
+.anim-knight-hop-a {
+  animation: piece-knight-hop calc(var(--piece-anim-ms, 340ms) * 1.12) var(--ease-settle) both;
+  will-change: transform, filter;
+}
+
+.anim-knight-hop-b {
+  animation: piece-knight-hop-b calc(var(--piece-anim-ms, 340ms) * 1.12) var(--ease-settle) both;
   will-change: transform, filter;
 }
 
@@ -439,7 +494,11 @@ input:focus-visible,
   .anim-modal-in,
   .anim-chart-draw,
   .anim-piece-lift,
+  .anim-piece-lift-a,
+  .anim-piece-lift-b,
   .anim-knight-hop,
+  .anim-knight-hop-a,
+  .anim-knight-hop-b,
   .anim-depart-fade,
   .anim-land-ring,
   .anim-major-shockwave,

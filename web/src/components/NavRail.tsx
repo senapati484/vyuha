@@ -70,7 +70,8 @@ interface NavRailProps {
   onShowShortcuts: () => void;
   onChallengeFriend: (friendUid: string) => void;
   onMessageFriend: (friend: FriendEntry) => void;
-  onAcceptChallenge: (inviteCode: string) => void;
+  onAcceptChallenge: (inviteCode: string, challengeId?: string, notifId?: string) => void;
+  onDeclineChallenge: (challenge: ChallengeEntry) => void;
 }
 
 export function NavRail({
@@ -112,6 +113,7 @@ export function NavRail({
   onChallengeFriend,
   onMessageFriend,
   onAcceptChallenge,
+  onDeclineChallenge,
 }: NavRailProps) {
   const dockRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -135,8 +137,13 @@ export function NavRail({
   }, [openPopover, onSetPopover]);
 
   const unreadDm = inbox.reduce((acc, item) => acc + (item.unread || 0), 0);
+  const activeChallengeCodes = new Set(challenges.map((ch) => ch.inviteCode));
   const unreadNotif =
-    notifications.filter((n) => !n.read).length + challenges.length;
+    notifications.filter(
+      (n) =>
+        !n.read &&
+        !(n.type === "challenge" && n.inviteCode && activeChallengeCodes.has(n.inviteCode))
+    ).length + challenges.length;
 
   const items = [
     {
@@ -339,6 +346,7 @@ export function NavRail({
               challenges={challenges}
               onSignIn={onSignIn}
               onAcceptChallenge={onAcceptChallenge}
+              onDeclineChallenge={onDeclineChallenge}
               onOpenRequests={() => onSetPopover("friends")}
               onClose={() => onSetPopover(null)}
             />
