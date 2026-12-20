@@ -64,8 +64,10 @@ export function ChooseCoachModal({
   useEffect(() => {
     if (!open) {
       coachVoiceEngine.stop();
+      queueMicrotask(() => setSpeaking(false));
       return;
     }
+    queueMicrotask(() => setPreviewId(selectedId));
     const refreshVoices = () => setSystemVoices(listBestEnglishVoices());
     refreshVoices();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -82,7 +84,7 @@ export function ChooseCoachModal({
       }
       coachVoiceEngine.stop();
     };
-  }, [open, onClose]);
+  }, [open, selectedId, onClose]);
 
   if (!open) return null;
 

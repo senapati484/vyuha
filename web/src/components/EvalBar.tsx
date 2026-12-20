@@ -42,9 +42,13 @@ export function EvalBar({ whiteCp, mateWhite, orientation, terminalLabel }: Eval
 
   return (
     <div
-      className="relative flex w-3.5 shrink-0 overflow-hidden rounded-md bg-[#1e293b] shadow-inner ring-1 ring-black/15 sm:w-8 dark:ring-white/10"
+      role="meter"
       aria-label={`Evaluation ${label}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clampedPct)}
       title={`Evaluation: ${label}`}
+      className="relative flex w-3.5 shrink-0 overflow-hidden rounded-md bg-[#1e293b] shadow-inner ring-1 ring-black/15 sm:w-8 dark:ring-white/10"
     >
       <div
         className="eval-bar-glide absolute inset-0 bg-[#f4f0e6]"

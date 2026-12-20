@@ -2,6 +2,7 @@
 
 import {
   get,
+  increment,
   limitToLast,
   onValue,
   orderByChild,
@@ -134,9 +135,9 @@ export async function searchDirectoryUsers(
     }
   }
 
-  // 3. Partial match scan across `userDirectory` (matches name, handle, OR UID substring)
+  // 3. Partial match scan across `userDirectory` using indexed `rapid` ordering
   try {
-    const snap = await get(query(ref(fb.db, "userDirectory"), limitToLast(100)));
+    const snap = await get(query(ref(fb.db, "userDirectory"), orderByChild("rapid"), limitToLast(120)));
     if (snap.exists()) {
       snap.forEach((child) => {
         const uid = child.key!;
@@ -158,32 +159,6 @@ export async function searchDirectoryUsers(
     }
   } catch (err) {
     console.warn("[Vyuha RTDB] Directory read failed:", err);
-  }
-
-  // 4. Fallback scan of `users` when `userDirectory` is missing older accounts
-  if (byUid.size === 0 && qCleanHandle.length >= 2) {
-    try {
-      const usersSnap = await get(query(ref(fb.db, "users"), limitToLast(100)));
-      if (usersSnap.exists()) {
-        usersSnap.forEach((child) => {
-          const uid = child.key!;
-          const val = child.val() as Omit<UserProfile, "uid">;
-          if (!val || !val.displayName) return;
-          const handleLower = (val.handle ?? "").toLowerCase();
-          const nameLower = val.displayName.toLowerCase();
-          if (
-            handleLower.includes(qCleanHandle) ||
-            nameLower.includes(qLower) ||
-            nameLower.includes(qCleanHandle) ||
-            uid.toLowerCase().includes(qLower)
-          ) {
-            add(toDirectoryEntry(uid, val));
-          }
-        });
-      }
-    } catch {
-      // Ignore fallback permission errors.
-    }
   }
 
   const results = Array.from(byUid.values());
@@ -221,27 +196,29 @@ export async function updateMyProfile(
   const cleanName = patch.displayName.trim().slice(0, 40);
   if (!cleanName) throw new Error("Display name is required.");
 
+  const cleanBio = patch.bio.trim().slice(0, 160);
+  const cleanCountry = patch.country.trim().toUpperCase().slice(0, 2);
+
+  const rootPatch: Record<string, unknown> = {
+    [`users/${profile.uid}/displayName`]: cleanName,
+    [`users/${profile.uid}/handle`]: cleanHandle,
+    [`users/${profile.uid}/bio`]: cleanBio,
+    [`users/${profile.uid}/country`]: cleanCountry,
+    [`users/${profile.uid}/lastSeen`]: serverTimestamp(),
+  };
   if (cleanHandle !== profile.handle) {
     const taken = await get(ref(fb.db, `usernames/${cleanHandle}`));
     if (taken.exists() && taken.val() !== profile.uid) {
       throw new Error(`@${cleanHandle} is already taken.`);
     }
-    await set(ref(fb.db, `usernames/${cleanHandle}`), profile.uid);
+    rootPatch[`usernames/${cleanHandle}`] = profile.uid;
     if (profile.handle) {
-      await remove(ref(fb.db, `usernames/${profile.handle}`)).catch(() => {});
+      rootPatch[`usernames/${profile.handle}`] = null;
     }
   }
 
-  const cleanBio = patch.bio.trim().slice(0, 160);
-  const cleanCountry = patch.country.trim().toUpperCase().slice(0, 2);
-
-  await update(ref(fb.db, `users/${profile.uid}`), {
-    displayName: cleanName,
-    handle: cleanHandle,
-    bio: cleanBio,
-    country: cleanCountry,
-    lastSeen: serverTimestamp(),
-  });
+  // Single atomic multi-path write prevents losing the old handle if the profile update fails.
+  await update(ref(fb.db), rootPatch);
 
   const next: UserProfile = {
     ...profile,
@@ -325,11 +302,13 @@ export async function sendFriendRequest(
   if (me.uid === target.uid) throw new Error("You cannot add yourself.");
 
   // Check current relationship state so requests never duplicate or invert.
-  const [alreadyFriendSnap, reverseReqSnap] = await Promise.all([
+  const [alreadyFriendSnap, reverseReqSnap, sentReqSnap] = await Promise.all([
     get(ref(fb.db, `friends/${me.uid}/${target.uid}`)),
     get(ref(fb.db, `friendRequests/${me.uid}/${target.uid}`)),
+    get(ref(fb.db, `friendRequestsSent/${me.uid}/${target.uid}`)),
   ]);
   if (alreadyFriendSnap.exists()) return "already_friends";
+  if (sentReqSnap.exists()) return "sent";
 
   // If the other player already sent us a request, accept it atomically!
   if (reverseReqSnap.exists()) {
@@ -499,16 +478,24 @@ export async function challengeFriend(
 
 const CHALLENGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-async function isInviteOpen(code?: string | null, createdAt?: number): Promise<boolean> {
+async function isInviteOpen(code?: string | null, createdAt?: number): Promise<boolean | null> {
   if (!code) return false;
   if (createdAt && Date.now() - createdAt > CHALLENGE_MAX_AGE_MS) return false;
   const fb = getFirebaseClient();
-  if (!fb) return false;
+  if (!fb) return null;
   try {
-    const snap = await get(ref(fb.db, `invites/${code}/status`));
-    return snap.exists() && snap.val() === "open";
+    const invSnap = await get(ref(fb.db, `invites/${code}`));
+    if (!invSnap.exists()) return false;
+    const inv = invSnap.val() as { status?: string; gameId?: string };
+    if (inv.status !== "open") return false;
+    if (inv.gameId) {
+      const gameSnap = await get(ref(fb.db, `games/${inv.gameId}/status`));
+      if (gameSnap.exists() && gameSnap.val() !== "waiting") return false;
+    }
+    return true;
   } catch {
-    return false;
+    // Transient network/permission failure — do NOT delete live challenge cards!
+    return null;
   }
 }
 
@@ -573,10 +560,11 @@ export function subscribeIncomingChallenges(
   const fb = getFirebaseClient();
   if (!fb) return () => {};
   let reqSeq = 0;
-  return onValue(ref(fb.db, `challenges/${uid}`), (snap) => {
+  let disposed = false;
+  const unsub = onValue(ref(fb.db, `challenges/${uid}`), (snap) => {
     const mySeq = ++reqSeq;
     if (!snap.exists()) {
-      cb([]);
+      if (!disposed) cb([]);
       return;
     }
     const raw: ChallengeEntry[] = [];
@@ -593,18 +581,23 @@ export function subscribeIncomingChallenges(
       await Promise.all(
         raw.map(async (item) => {
           const ok = await isInviteOpen(item.inviteCode, item.createdAt);
-          if (ok) live.push(item);
-          else patch[`challenges/${uid}/${item.id}`] = null;
+          if (ok === false) patch[`challenges/${uid}/${item.id}`] = null;
+          else live.push(item); // keep live when open OR on transient null error
         })
       );
+      if (disposed || mySeq !== reqSeq) return;
       if (Object.keys(patch).length > 0) {
         void update(ref(fb.db), patch).catch(() => {});
       }
-      if (mySeq !== reqSeq) return;
       live.sort((a, b) => b.createdAt - a.createdAt);
       cb(live);
     })();
   });
+  return () => {
+    disposed = true;
+    reqSeq += 1;
+    unsub();
+  };
 }
 
 // ---------- Direct Messages ----------
@@ -652,28 +645,26 @@ export async function sendDirectMessage(
   rawText: string
 ): Promise<void> {
   const fb = getFirebaseClient();
-  if (!fb) return;
+  if (!fb) throw new Error("Firebase not configured.");
   const text = rawText.trim().slice(0, 400);
   if (!text) return;
   const threadId = dmThreadId(me.uid, peer.uid);
-  const msgRef = push(ref(fb.db, `dmMessages/${threadId}`));
-  const prevPeerSnap = await get(ref(fb.db, `userInbox/${peer.uid}/${threadId}/unread`));
-  const nextUnread = Number(prevPeerSnap.val() ?? 0) + 1;
+  const msgKey = push(ref(fb.db, `dmMessages/${threadId}`)).key!;
 
-  await Promise.all([
-    set(ref(fb.db, `dmThreads/${threadId}`), {
-      members: { [me.uid]: true, [peer.uid]: true },
-      lastText: text,
-      lastSenderUid: me.uid,
-      lastAt: serverTimestamp(),
-    }),
-    set(msgRef, {
+  // Single atomic multi-path write using `increment(1)` so we NEVER read the peer's private inbox!
+  const patch: Record<string, unknown> = {
+    [`dmThreads/${threadId}/members/${me.uid}`]: true,
+    [`dmThreads/${threadId}/members/${peer.uid}`]: true,
+    [`dmThreads/${threadId}/lastText`]: text,
+    [`dmThreads/${threadId}/lastSenderUid`]: me.uid,
+    [`dmThreads/${threadId}/lastAt`]: serverTimestamp(),
+    [`dmMessages/${threadId}/${msgKey}`]: {
       uid: me.uid,
       name: me.displayName,
       text,
       ts: serverTimestamp(),
-    }),
-    set(ref(fb.db, `userInbox/${me.uid}/${threadId}`), {
+    },
+    [`userInbox/${me.uid}/${threadId}`]: {
       peerUid: peer.uid,
       peerName: peer.displayName,
       peerHandle: peer.handle,
@@ -681,17 +672,17 @@ export async function sendDirectMessage(
       lastText: text,
       lastAt: serverTimestamp(),
       unread: 0,
-    }),
-    set(ref(fb.db, `userInbox/${peer.uid}/${threadId}`), {
-      peerUid: me.uid,
-      peerName: me.displayName,
-      peerHandle: me.handle,
-      peerPhoto: me.photoURL ?? null,
-      lastText: text,
-      lastAt: serverTimestamp(),
-      unread: nextUnread,
-    }),
-  ]);
+    },
+    [`userInbox/${peer.uid}/${threadId}/peerUid`]: me.uid,
+    [`userInbox/${peer.uid}/${threadId}/peerName`]: me.displayName,
+    [`userInbox/${peer.uid}/${threadId}/peerHandle`]: me.handle,
+    [`userInbox/${peer.uid}/${threadId}/peerPhoto`]: me.photoURL ?? null,
+    [`userInbox/${peer.uid}/${threadId}/lastText`]: text,
+    [`userInbox/${peer.uid}/${threadId}/lastAt`]: serverTimestamp(),
+    [`userInbox/${peer.uid}/${threadId}/unread`]: increment(1),
+  };
+
+  await update(ref(fb.db), patch);
 }
 
 export async function markDmThreadRead(myUid: string, threadId: string): Promise<void> {
@@ -726,12 +717,13 @@ export function subscribeNotifications(
   const fb = getFirebaseClient();
   if (!fb) return () => {};
   let reqSeq = 0;
-  return onValue(
+  let disposed = false;
+  const unsub = onValue(
     query(ref(fb.db, `notifications/${uid}`), orderByChild("createdAt"), limitToLast(35)),
     (snap) => {
       const mySeq = ++reqSeq;
       if (!snap.exists()) {
-        cb([]);
+        if (!disposed) cb([]);
         return;
       }
       const raw: NotificationItem[] = [];
@@ -745,7 +737,7 @@ export function subscribeNotifications(
           raw.map(async (item) => {
             if (item.type === "challenge") {
               const ok = await isInviteOpen(item.inviteCode, item.createdAt);
-              if (!ok) {
+              if (ok === false) {
                 patch[`notifications/${uid}/${item.id}`] = null;
                 return;
               }
@@ -753,15 +745,20 @@ export function subscribeNotifications(
             live.push(item);
           })
         );
+        if (disposed || mySeq !== reqSeq) return;
         if (Object.keys(patch).length > 0) {
           void update(ref(fb.db), patch).catch(() => {});
         }
-        if (mySeq !== reqSeq) return;
         live.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
         cb(live);
       })();
     }
   );
+  return () => {
+    disposed = true;
+    reqSeq += 1;
+    unsub();
+  };
 }
 
 export async function markNotificationRead(myUid: string, notifId: string): Promise<void> {
@@ -800,7 +797,11 @@ export async function saveCoachPrefs(
 ): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb) return;
-  await set(ref(fb.db, `users/${uid}/coachPrefs`), prefs).catch(() => {});
+  const clean: Record<string, unknown> = { ...prefs };
+  for (const k of Object.keys(clean)) {
+    if (clean[k] === undefined) delete clean[k];
+  }
+  await set(ref(fb.db, `users/${uid}/coachPrefs`), clean).catch(() => {});
 }
 
 export function subscribePresenceMap(

@@ -1,9 +1,11 @@
 // Optional on-device Kokoro-82M Neural TTS Web Worker (Apache 2.0, zero API cost).
-// Runs entirely off the main thread so chess board motion never stutters.
-// Loaded lazily ONLY when the user opts into "Neural HD" voiceover.
+// Serializes synthesis calls so ONNX Runtime WASM never rejects overlapping runs,
+// skips superseded requests, and runs entirely off the main UI thread.
 
 let tts = null;
 let loadPromise = null;
+let latestReqId = 0;
+let queueChain = Promise.resolve();
 
 async function ensureModel(devicePref) {
   if (tts) return tts;
@@ -37,7 +39,6 @@ async function ensureModel(devicePref) {
         },
       });
     } catch {
-      // Fall back to quantized WASM if WebGPU backend fails on this browser/driver.
       device = "wasm";
       tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
         dtype: "q8",
@@ -71,44 +72,51 @@ async function ensureModel(devicePref) {
   return loadPromise;
 }
 
-self.onmessage = async (event) => {
+self.onmessage = (event) => {
   const msg = event.data;
   if (!msg || typeof msg.type !== "string") return;
 
   if (msg.type === "warmup") {
-    try {
-      await ensureModel(msg.device || "auto");
-    } catch {
-      // status already reported
-    }
+    void ensureModel(msg.device || "auto").catch(() => {});
+    return;
+  }
+
+  if (msg.type === "cancel") {
+    latestReqId = Math.max(latestReqId, (msg.reqId || latestReqId) + 1);
     return;
   }
 
   if (msg.type === "speak") {
-    try {
-      const model = await ensureModel(msg.device || "auto");
-      const audio = await model.generate(msg.text, {
-        voice: msg.voice || "af_heart",
-        speed: msg.speed || 1.0,
-      });
-      const blob = await audio.toBlob();
-      const buffer = await blob.arrayBuffer();
-      self.postMessage(
-        {
-          type: "audio",
+    latestReqId = msg.reqId;
+    queueChain = queueChain
+      .then(async () => {
+        if (msg.reqId !== latestReqId) return; // superseded while queued
+        const model = await ensureModel(msg.device || "auto");
+        if (msg.reqId !== latestReqId) return;
+        const audio = await model.generate(msg.text, {
+          voice: msg.voice || "af_heart",
+          speed: msg.speed || 1.0,
+        });
+        if (msg.reqId !== latestReqId) return;
+        const blob = await audio.toBlob();
+        const buffer = await blob.arrayBuffer();
+        self.postMessage(
+          {
+            type: "audio",
+            reqId: msg.reqId,
+            cacheKey: msg.cacheKey,
+            mimeType: blob.type || "audio/wav",
+            buffer,
+          },
+          [buffer]
+        );
+      })
+      .catch((err) => {
+        self.postMessage({
+          type: "error",
           reqId: msg.reqId,
-          cacheKey: msg.cacheKey,
-          mimeType: blob.type || "audio/wav",
-          buffer,
-        },
-        [buffer]
-      );
-    } catch (err) {
-      self.postMessage({
-        type: "error",
-        reqId: msg.reqId,
-        error: err instanceof Error ? err.message : String(err),
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
-    }
   }
 };

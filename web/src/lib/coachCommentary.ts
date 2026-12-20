@@ -128,14 +128,32 @@ export function buildPlayerMoveFeedback(params: {
   const { id, coach, ply, uciHistoryAfter, fenBefore, fenAfter, moveUci, moveSan, beforeTrace, afterTrace } =
     params;
 
-  const isTopMove = Boolean(beforeTrace?.bestMove && beforeTrace.bestMove === moveUci);
-  // Scores in trace are from side-to-move POV.
-  // beforeTrace.score is from the player's POV; afterTrace.score is from the opponent's POV!
-  const beforeMoverCp = beforeTrace ? beforeTrace.score : 0;
-  const afterMoverCp = afterTrace ? -afterTrace.score : beforeMoverCp;
+  // `trace.rs` sets `bestMove`/`score` to the analyzed move (`playedUci`), NOT the engine's top move.
+  // Always read the engine's true best candidate from `topLines[0]` (sorted best-first in `strength.rs`).
+  const engineBest = beforeTrace?.topLines?.[0] ?? null;
+  const bestCandidateUci = engineBest?.move ?? beforeTrace?.bestMove ?? "";
+  const isTopMove = Boolean(bestCandidateUci && bestCandidateUci === moveUci);
 
-  const beforeWp = cpToWinPct(beforeMoverCp, beforeTrace?.mate ?? null);
-  const afterWp = cpToWinPct(afterMoverCp, afterTrace?.mate != null ? -afterTrace.mate : null);
+  const beforeMoverCp = engineBest ? engineBest.score : beforeTrace ? beforeTrace.score : 0;
+  const beforeMate =
+    beforeMoverCp >= 29000
+      ? 1
+      : beforeMoverCp <= -29000
+      ? -1
+      : null;
+  // `afterTrace.score` is from the opponent's POV!
+  const afterMoverCp = afterTrace ? -afterTrace.score : beforeMoverCp;
+  const afterMate =
+    afterTrace?.mate != null
+      ? -afterTrace.mate
+      : afterMoverCp >= 29000
+      ? 1
+      : afterMoverCp <= -29000
+      ? -1
+      : null;
+
+  const beforeWp = cpToWinPct(beforeMoverCp, beforeMate);
+  const afterWp = cpToWinPct(afterMoverCp, afterMate);
   const rawLoss = Math.max(0, beforeWp - afterWp);
   const evalGain = afterWp - beforeWp;
 
@@ -157,7 +175,7 @@ export function buildPlayerMoveFeedback(params: {
   const allowsNewMate =
     afterTrace?.mate != null &&
     afterTrace.mate > 0 &&
-    !(beforeTrace?.mate != null && beforeTrace.mate < 0);
+    !(beforeMate !== null && beforeMate < 0);
 
   const verdict: MoveClass = allowsNewMate
     ? "blunder"
@@ -168,8 +186,8 @@ export function buildPlayerMoveFeedback(params: {
       });
 
   const betterMoveUci =
-    beforeTrace?.bestMove && beforeTrace.bestMove !== moveUci && beforeTrace.bestMove !== "0000"
-      ? beforeTrace.bestMove
+    bestCandidateUci && bestCandidateUci !== moveUci && bestCandidateUci !== "0000"
+      ? bestCandidateUci
       : null;
   const betterMoveSan = uciToSan(fenBefore, betterMoveUci);
 

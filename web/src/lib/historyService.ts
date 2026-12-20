@@ -1,6 +1,17 @@
 "use client";
 
-import { get, limitToLast, orderByChild, push, query, ref, remove, set, update } from "firebase/database";
+import {
+  get,
+  limitToLast,
+  orderByChild,
+  push,
+  query,
+  ref,
+  remove,
+  runTransaction,
+  set,
+  update,
+} from "firebase/database";
 import { getFirebaseClient } from "./firebase";
 import {
   BotProgressEntry,
@@ -98,8 +109,11 @@ export async function saveCachedReview(
   const fb = getFirebaseClient();
   if (!fb) return;
   try {
+    const summaryRef = ref(fb.db, `userGames/${uid}/${gameId}`);
+    const exists = await get(summaryRef);
+    if (!exists.exists()) return;
     await Promise.all([
-      update(ref(fb.db, `userGames/${uid}/${gameId}`), {
+      update(summaryRef, {
         whiteAccuracy: review.whiteAccuracy,
         blackAccuracy: review.blackAccuracy,
       }),
@@ -116,10 +130,18 @@ export async function toggleStarredGame(
   uid: string,
   gameId: string,
   starred: boolean
-): Promise<void> {
+): Promise<boolean> {
   const fb = getFirebaseClient();
-  if (!fb) return;
-  await update(ref(fb.db, `userGames/${uid}/${gameId}`), { starred });
+  if (!fb) return false;
+  try {
+    const summaryRef = ref(fb.db, `userGames/${uid}/${gameId}`);
+    const snap = await get(summaryRef);
+    if (!snap.exists()) return false;
+    await update(summaryRef, { starred });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function deleteDetailedGame(uid: string, gameId: string): Promise<void> {
@@ -179,19 +201,23 @@ export async function recordBotMastery(
   if (!fb) return;
   try {
     const entryRef = ref(fb.db, `users/${uid}/botProgress/${botId}`);
-    const snap = await get(entryRef);
-    const prev = snap.exists() ? (snap.val() as BotProgressEntry) : null;
-    const next: BotProgressEntry = {
-      beaten: true,
-      stars: prev ? (Math.max(prev.stars, stars) as 1 | 2 | 3) : stars,
-      bestAccuracy:
+    await runTransaction(entryRef, (prev: BotProgressEntry | null) => {
+      const bestAcc =
         typeof accuracy === "number"
           ? Math.max(prev?.bestAccuracy ?? 0, accuracy)
-          : prev?.bestAccuracy,
-      wins: (prev?.wins ?? 0) + 1,
-      lastPlayedAt: Date.now(),
-    };
-    await set(entryRef, next);
+          : typeof prev?.bestAccuracy === "number"
+          ? prev.bestAccuracy
+          : undefined;
+      const next: Record<string, unknown> = {
+        beaten: true,
+        stars: prev ? Math.max(prev.stars, stars) : stars,
+        wins: (prev?.wins ?? 0) + 1,
+        lastPlayedAt: Date.now(),
+      };
+      // Firebase RTDB throws if any property is `undefined`.
+      if (bestAcc !== undefined) next.bestAccuracy = bestAcc;
+      return next;
+    });
   } catch {
     // Ignore offline errors.
   }

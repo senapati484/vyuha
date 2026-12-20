@@ -116,6 +116,10 @@ export function FriendsPopover({
 
   useEffect(() => {
     if (!profile || tab !== "friends" || rawTrimmed.length < 1) {
+      queueMicrotask(() => {
+        setSearching(false);
+        setDirectory([]);
+      });
       return;
     }
     let alive = true;

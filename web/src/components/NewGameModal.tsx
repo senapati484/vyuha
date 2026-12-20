@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { ChessPiece } from "./pieces";
-import { LADDER_BOTS, StrengthConfig } from "@/engine/protocol";
+import { StrengthConfig } from "@/engine/protocol";
+import { ALL_PLAYABLE_BOTS, TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 
 export interface TimeControl {
   label: string;
@@ -75,7 +76,7 @@ export function NewGameModal({
 
   const filteredBots = useMemo(() => {
     const def = TIERS.find((t) => t.id === tier) ?? TIERS[0];
-    return LADDER_BOTS.filter((b) => def.match(b.elo));
+    return ALL_PLAYABLE_BOTS.filter((b) => def.match(b.elo));
   }, [tier]);
 
   if (!open) return null;
@@ -95,7 +96,7 @@ export function NewGameModal({
           <div className="flex items-baseline gap-2.5">
             <h2 className="text-xl font-bold tracking-[-0.02em]">New Game</h2>
             <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
-              {LADDER_BOTS.length} bots
+              {TOTAL_BOT_COUNT} bots
             </span>
           </div>
           <button
@@ -180,7 +181,7 @@ export function NewGameModal({
             <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-subtle)] p-0.5 text-[11px] font-semibold">
               {TIERS.map((t) => {
                 const active = tier === t.id;
-                const count = LADDER_BOTS.filter((b) => t.match(b.elo)).length;
+                const count = ALL_PLAYABLE_BOTS.filter((b) => t.match(b.elo)).length;
                 return (
                   <button
                     key={t.id}

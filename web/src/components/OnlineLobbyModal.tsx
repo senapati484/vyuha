@@ -56,7 +56,8 @@ export function OnlineLobbyModal({
   const [copied, setCopied] = useState(false);
 
   const [searching, setSearching] = useState(false);
-  const [cancelQueueFn, setCancelQueueFn] = useState<(() => Promise<void>) | null>(null);
+  const cancelQueueRef = React.useRef<(() => Promise<void>) | null>(null);
+  const openRef = React.useRef(open);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,13 +66,39 @@ export function OnlineLobbyModal({
   const [leadersLoading, setLeadersLoading] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    openRef.current = open;
+    if (!open) {
+      const cancel = cancelQueueRef.current;
+      cancelQueueRef.current = null;
+      if (cancel) void cancel();
+      queueMicrotask(() => {
+        setSearching(false);
+        setCreatedCode(null);
+        setCreatedGameId(null);
+        setError(null);
+      });
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        const cancel = cancelQueueRef.current;
+        cancelQueueRef.current = null;
+        if (cancel) void cancel();
+        setSearching(false);
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    return () => {
+      const cancel = cancelQueueRef.current;
+      cancelQueueRef.current = null;
+      if (cancel) void cancel();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open || tab !== "leaders" || !isFirebaseConfigured) return;
@@ -80,20 +107,26 @@ export function OnlineLobbyModal({
       if (!active) return;
       setLeadersLoading(true);
     });
-    void fetchLeaderboard(leaderCat).then((rows) => {
-      if (!active) return;
-      setLeaders(rows);
-      setLeadersLoading(false);
-    });
+    void fetchLeaderboard(leaderCat)
+      .then((rows) => {
+        if (!active) return;
+        setLeaders(rows);
+        setLeadersLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLeadersLoading(false);
+      });
     return () => {
       active = false;
     };
   }, [open, tab, leaderCat]);
 
   const handleClose = async () => {
-    if (cancelQueueFn) {
-      await cancelQueueFn();
-      setCancelQueueFn(null);
+    const cancel = cancelQueueRef.current;
+    cancelQueueRef.current = null;
+    if (cancel) {
+      await cancel();
       setSearching(false);
     }
     onClose();
@@ -109,11 +142,16 @@ export function OnlineLobbyModal({
     setSearching(true);
     try {
       const cancel = await joinQuickMatch(profile, selTc.baseSec, selTc.incSec, (gameId) => {
+        cancelQueueRef.current = null;
         setSearching(false);
-        setCancelQueueFn(null);
         onEnterGame(gameId);
       });
-      setCancelQueueFn(() => cancel);
+      if (!openRef.current) {
+        // Modal closed while joining queue — immediately dequeue!
+        await cancel();
+        return;
+      }
+      cancelQueueRef.current = cancel;
     } catch (err) {
       setSearching(false);
       setError(err instanceof Error ? err.message : "Matchmaking failed");
@@ -121,10 +159,9 @@ export function OnlineLobbyModal({
   };
 
   const handleCancelQueue = async () => {
-    if (cancelQueueFn) {
-      await cancelQueueFn();
-      setCancelQueueFn(null);
-    }
+    const cancel = cancelQueueRef.current;
+    cancelQueueRef.current = null;
+    if (cancel) await cancel();
     setSearching(false);
   };
 
@@ -148,7 +185,10 @@ export function OnlineLobbyModal({
     setError(null);
     setBusy(true);
     try {
+      await handleCancelQueue();
       const gameId = await joinInviteByCode(profile, joinCode);
+      setCreatedCode(null);
+      setCreatedGameId(null);
       onEnterGame(gameId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not join room");
@@ -160,9 +200,13 @@ export function OnlineLobbyModal({
   const copyShareUrl = async () => {
     if (!createdCode) return;
     const url = `${window.location.origin}/?game=${createdCode}`;
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("Clipboard unavailable — copy the 6-char code above.");
+    }
   };
 
   return (
@@ -274,7 +318,7 @@ export function OnlineLobbyModal({
                   <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
                     Time control
                   </p>
-                  <div className="grid grid-cols-5 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1 sm:grid-cols-5">
                     {ONLINE_TCS.map((preset, idx) => (
                       <button
                         key={preset.label}
@@ -328,12 +372,16 @@ export function OnlineLobbyModal({
               <div className="mt-4 space-y-4 text-xs">
                 <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)]/40 p-3.5 space-y-3">
                   <p className="font-bold">Create a private room</p>
-                  <div className="grid grid-cols-5 gap-1 rounded-lg bg-[var(--surface-subtle)] p-1">
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-subtle)] p-1 sm:grid-cols-5">
                     {ONLINE_TCS.map((preset, idx) => (
                       <button
                         key={preset.label}
                         type="button"
-                        onClick={() => setTcIdx(idx)}
+                        onClick={() => {
+                          setTcIdx(idx);
+                          setCreatedCode(null);
+                          setCreatedGameId(null);
+                        }}
                         className={`btn-tactile rounded-md py-1 font-mono text-[11px] font-semibold ${
                           tcIdx === idx ? "bg-[var(--surface-elevated)] shadow-sm" : "opacity-70"
                         }`}
@@ -347,7 +395,11 @@ export function OnlineLobbyModal({
                       <button
                         key={c}
                         type="button"
-                        onClick={() => setFriendColor(c)}
+                        onClick={() => {
+                          setFriendColor(c);
+                          setCreatedCode(null);
+                          setCreatedGameId(null);
+                        }}
                         className={`btn-tactile rounded-md py-1 font-semibold ${
                           friendColor === c ? "bg-[var(--surface-elevated)] shadow-sm" : "opacity-70"
                         }`}
@@ -376,7 +428,12 @@ export function OnlineLobbyModal({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onEnterGame(createdGameId)}
+                          onClick={() => {
+                            const gid = createdGameId;
+                            setCreatedCode(null);
+                            setCreatedGameId(null);
+                            void handleCancelQueue().then(() => onEnterGame(gid));
+                          }}
                           className="btn-tactile flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 py-1.5 font-bold text-white"
                         >
                           <Link2 className="h-3.5 w-3.5" /> Enter room
@@ -435,9 +492,9 @@ export function OnlineLobbyModal({
 
                 <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1 text-xs">
                   {leadersLoading ? (
-                    <div className="py-8 text-center text-slate-500">Loading rankings…</div>
+                    <div className="py-8 text-center text-slate-500 dark:text-slate-400">Loading rankings…</div>
                   ) : leaders.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[var(--border-hairline)] py-8 text-center text-slate-500">
+                    <div className="rounded-xl border border-dashed border-[var(--border-hairline)] py-8 text-center text-slate-500 dark:text-slate-400">
                       No ranked {leaderCat} games yet — be the first on the board!
                     </div>
                   ) : (
@@ -447,13 +504,13 @@ export function OnlineLobbyModal({
                         className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)]/60 px-3 py-2"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="w-5 font-mono text-[11px] font-bold text-slate-500 tabular-nums">
+                          <span className="w-5 font-mono text-[11px] font-bold text-slate-500 tabular-nums dark:text-slate-400">
                             #{idx + 1}
                           </span>
                           <span className="truncate font-semibold">{row.displayName}</span>
                         </div>
                         <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
-                          <span className="text-[10px] text-slate-500">{row.games}g</span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">{row.games}g</span>
                           <span className="font-bold text-emerald-700 dark:text-emerald-400">{row.rating}</span>
                         </div>
                       </div>

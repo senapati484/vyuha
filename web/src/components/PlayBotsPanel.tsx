@@ -32,6 +32,8 @@ export function coachAsBotStrength(coach: CoachProfile): StrengthConfig {
 }
 
 export const LEGEND_BOTS: StrengthConfig[] = VYUHA_COACHES.map(coachAsBotStrength);
+export const ALL_PLAYABLE_BOTS: StrengthConfig[] = [...LEGEND_BOTS, ...LADDER_BOTS];
+export const TOTAL_BOT_COUNT = ALL_PLAYABLE_BOTS.length;
 
 interface PlayBotsPanelProps {
   selectedBot: StrengthConfig;
@@ -295,6 +297,7 @@ export function PlayBotsPanel({
             <button
               type="button"
               role="switch"
+              aria-label="Adaptive strength"
               aria-checked={adaptive}
               onClick={() => onAdaptive(!adaptive)}
               className={`relative inline-flex h-4 w-8 items-center rounded-full transition-colors ${

@@ -14,7 +14,7 @@ import {
   User as UserIcon,
   Users,
 } from "lucide-react";
-import { LADDER_BOTS } from "@/engine/protocol";
+import { TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 import { FriendsPopover } from "./FriendsPopover";
 import { DmPeer, MessagesPopover } from "./MessagesPopover";
 import { NotificationsPopover } from "./NotificationsPopover";
@@ -121,12 +121,23 @@ export function NavRail({
   useEffect(() => {
     if (!openPopover) return;
     const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (dockRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        dockRef.current?.contains(target) ||
+        popoverRef.current?.contains(target) ||
+        target.closest("[data-popover-trigger]")
+      ) {
+        return;
+      }
+      onClearDmPeer();
       onSetPopover(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onSetPopover(null);
+      if (e.key === "Escape") {
+        onClearDmPeer();
+        onSetPopover(null);
+      }
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -134,7 +145,7 @@ export function NavRail({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [openPopover, onSetPopover]);
+  }, [openPopover, onSetPopover, onClearDmPeer]);
 
   const unreadDm = inbox.reduce((acc, item) => acc + (item.unread || 0), 0);
   const activeChallengeCodes = new Set(challenges.map((ch) => ch.inviteCode));
@@ -160,7 +171,7 @@ export function NavRail({
       badge: onlineCount > 0 ? String(onlineCount) : null,
       active: false,
     },
-    { label: "Bots", Icon: Bot, onClick: onBots, badge: String(LADDER_BOTS.length), active: false },
+    { label: "Bots", Icon: Bot, onClick: onBots, badge: String(TOTAL_BOT_COUNT), active: false },
     { label: "Coach", Icon: GraduationCap, onClick: onCoach, badge: null, active: false },
     { label: "History", Icon: History, onClick: onHistory, badge: null, active: false },
     {

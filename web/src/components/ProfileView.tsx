@@ -29,7 +29,7 @@ import { EditProfileModal } from "./EditProfileModal";
 import { RatingTrendChart } from "./RatingTrendChart";
 import { ChessPiece } from "./pieces";
 import { VYUHA_COACHES } from "@/data/coaches";
-import { LADDER_BOTS } from "@/engine/protocol";
+import { ALL_PLAYABLE_BOTS, TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 import { evaluateAwards } from "@/lib/awards";
 import { fetchRatingHistory, fetchUserGames, toggleStarredGame } from "@/lib/historyService";
 import {
@@ -121,12 +121,14 @@ function outcomeMeta(g: CloudSavedGame): {
 
 function matchBotFromName(name: string, botId?: string) {
   if (botId) {
-    const clean = botId.replace(/^coach_/, "").split("_")[0];
-    const direct = LADDER_BOTS.find((b) => b.id === botId || b.id === clean);
+    const clean = botId.replace(/^(coach|legend)_/, "").split("_")[0];
+    const direct = ALL_PLAYABLE_BOTS.find(
+      (b) => b.id === botId || b.id === clean || b.id === `legend_${clean}`
+    );
     if (direct) return direct;
   }
   const normalized = name.replace(/\s*\(coach\)\s*/i, "").trim().toLowerCase();
-  return LADDER_BOTS.find((b) => b.name.toLowerCase() === normalized) ?? null;
+  return ALL_PLAYABLE_BOTS.find((b) => b.name.toLowerCase() === normalized) ?? null;
 }
 
 function matchCoachFromName(name: string, coachId?: string) {
@@ -329,22 +331,42 @@ export function ProfileView({
   };
 
   useEffect(() => {
-    if (!uid) return;
+    if (!uid) {
+      queueMicrotask(() => setCloudGames([]));
+      return;
+    }
     let alive = true;
-    void fetchUserGames(uid, 80).then((rows) => {
-      if (alive) setCloudGames(rows);
+    queueMicrotask(() => {
+      if (alive) setCloudGames([]);
     });
+    void fetchUserGames(uid, 80)
+      .then((rows) => {
+        if (alive) setCloudGames(rows);
+      })
+      .catch(() => {
+        if (alive) setCloudGames([]);
+      });
     return () => {
       alive = false;
     };
   }, [uid]);
 
   useEffect(() => {
-    if (!uid) return;
+    if (!uid) {
+      queueMicrotask(() => setRatingPoints([]));
+      return;
+    }
     let alive = true;
-    void fetchRatingHistory(uid, ratingCat).then((pts) => {
-      if (alive) setRatingPoints(pts);
+    queueMicrotask(() => {
+      if (alive) setRatingPoints([]);
     });
+    void fetchRatingHistory(uid, ratingCat)
+      .then((pts) => {
+        if (alive) setRatingPoints(pts);
+      })
+      .catch(() => {
+        if (alive) setRatingPoints([]);
+      });
     return () => {
       alive = false;
     };
@@ -353,9 +375,13 @@ export function ProfileView({
   useEffect(() => {
     if (!myProfile) return;
     let alive = true;
-    void searchDirectoryUsers("").then((list) => {
-      if (alive) setDirectoryPlayers(list);
-    });
+    void searchDirectoryUsers("")
+      .then((list) => {
+        if (alive) setDirectoryPlayers(list);
+      })
+      .catch(() => {
+        if (alive) setDirectoryPlayers([]);
+      });
     return () => {
       alive = false;
     };
@@ -489,9 +515,13 @@ export function ProfileView({
 
   const toggleStar = async (g: CloudSavedGame) => {
     if (!isOwnProfile || !uid) return;
-    const next = !g.starred;
+    const prevVal = Boolean(g.starred);
+    const next = !prevVal;
     setCloudGames((prev) => prev.map((x) => (x.gameId === g.gameId ? { ...x, starred: next } : x)));
-    await toggleStarredGame(uid, g.gameId, next);
+    const ok = await toggleStarredGame(uid, g.gameId, next);
+    if (!ok) {
+      setCloudGames((prev) => prev.map((x) => (x.gameId === g.gameId ? { ...x, starred: prevVal } : x)));
+    }
   };
 
   const joinedTs = profile?.joinedAt ?? profile?.createdAt;
@@ -1013,7 +1043,7 @@ export function ProfileView({
               className="btn-tactile block w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 text-left shadow-sm hover:border-emerald-500/40"
             >
               <div className="mb-2 flex items-center justify-between text-xs font-bold">
-                <span>Your theme</span>
+                <span>{isOwnProfile ? "Your theme" : "Board theme"}</span>
                 <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
                   {theme.label} · {prefs.boardFinish}
                 </span>
@@ -1049,17 +1079,20 @@ export function ProfileView({
                 <span>Bot Mastery</span>
                 <span className="flex items-center gap-1 font-mono text-[11px] text-amber-500 tabular-nums">
                   <Star className="h-3.5 w-3.5 fill-amber-400" />
-                  {totalStars} / {LADDER_BOTS.length * 3}
+                  {totalStars} / {TOTAL_BOT_COUNT * 3}
                 </span>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                 <div
                   className="h-full origin-left rounded-full bg-amber-400 transition-transform"
-                  style={{ transform: `scaleX(${Math.max(0.02, totalStars / (LADDER_BOTS.length * 3))})` }}
+                  style={{
+                    transform: `scaleX(${Math.min(1, Math.max(0.02, totalStars / (TOTAL_BOT_COUNT * 3)))})`,
+                  }}
                 />
               </div>
             </div>
 
+            {isOwnProfile && (
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm">
               <div className="mb-2 flex items-center justify-between text-xs font-bold">
                 <span>Friends ({friends.length})</span>
@@ -1106,6 +1139,7 @@ export function ProfileView({
                 </div>
               )}
             </div>
+            )}
 
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-3.5 shadow-sm">
               <div className="mb-2 flex items-center justify-between text-xs font-bold">
@@ -1211,7 +1245,7 @@ export function ProfileView({
                   [
                     ["all", "All"],
                     ["players", `Players (${realPlayersList.length})`],
-                    ["bots", `Bots (${LADDER_BOTS.length})`],
+                    ["bots", `Bots (${TOTAL_BOT_COUNT})`],
                   ] as Array<[RosterFilter, string]>
                 ).map(([id, label]) => (
                   <button
@@ -1345,13 +1379,13 @@ export function ProfileView({
                 </div>
               )}
 
-              {/* All 16 Vyuha Bots */}
+              {/* All Playable Vyuha Bots & World Champions */}
               {(rosterTab === "all" || rosterTab === "bots") && (
                 <div className="space-y-1">
                   <div className="px-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Vyuha Bots ({LADDER_BOTS.length})
+                    Vyuha Bots &amp; Champions ({TOTAL_BOT_COUNT})
                   </div>
-                  {LADDER_BOTS.map((b) => {
+                  {ALL_PLAYABLE_BOTS.map((b) => {
                     const rec = recordByName.get(b.name.toLowerCase());
                     const stars = botProg[b.id]?.stars ?? 0;
                     const isSelected = selectedOpponent?.toLowerCase() === b.name.toLowerCase();
@@ -1452,7 +1486,7 @@ export function ProfileView({
                 {openingStats.map((o) => (
                   <div key={o.name} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface-subtle)]/60 px-2.5 py-2">
                     <span className="truncate font-semibold">{o.name}</span>
-                    <span className="shrink-0 font-mono text-[10.5px] text-slate-500 tabular-nums">
+                    <span className="shrink-0 font-mono text-[10.5px] text-slate-500 tabular-nums dark:text-slate-400">
                       {o.count}g · {Math.round((o.wins / o.count) * 100)}% W
                     </span>
                   </div>
@@ -1466,8 +1500,12 @@ export function ProfileView({
       {/* Friends Tab */}
       {tab === "friends" && (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {friends.length === 0 ? (
-            <div className="col-span-full rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--surface-panel)] p-8 text-center text-xs text-slate-500">
+          {!isOwnProfile ? (
+            <div className="col-span-full rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--surface-panel)] p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              Friends lists are private to each player.
+            </div>
+          ) : friends.length === 0 ? (
+            <div className="col-span-full rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--surface-panel)] p-8 text-center text-xs text-slate-500 dark:text-slate-400">
               No friends added yet. Use the Friends icon at the bottom of the left rail to search and send requests!
             </div>
           ) : (
@@ -1496,7 +1534,7 @@ export function ProfileView({
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-xs font-bold">{f.displayName}</p>
-                    <p className="truncate font-mono text-[10px] text-slate-500">@{f.handle}</p>
+                    <p className="truncate font-mono text-[10px] text-slate-500 dark:text-slate-400">@{f.handle}</p>
                   </div>
                 </button>
                 {onChallengeFriend && (
@@ -1542,8 +1580,9 @@ export function ProfileView({
         </div>
       )}
 
-      {profile && isOwnProfile && (
+      {profile && isOwnProfile && editOpen && (
         <EditProfileModal
+          key={`${profile.uid}-${profile.lastSeen}`}
           open={editOpen}
           profile={profile}
           onSaved={onProfileUpdated}

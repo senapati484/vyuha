@@ -113,13 +113,23 @@ export function MoveFlightOverlay({
 }: MoveFlightOverlayProps) {
   const pieceElsRef = useRef(new Map<number, HTMLDivElement>());
   const captureElsRef = useRef(new Map<number, HTMLDivElement>());
+  // Keep bounded sets so long sessions never accumulate old flight keys.
   const landedSetRef = useRef(new Set<number>());
   const doneSetRef = useRef(new Set<number>());
   const flightsRef = useRef<FlightItem[]>(flights);
+  const orientationRef = useRef(orientation);
 
   useEffect(() => {
     flightsRef.current = flights;
-  }, [flights]);
+    orientationRef.current = orientation;
+    const activeKeys = new Set(flights.map((f) => f.key));
+    for (const k of landedSetRef.current) {
+      if (!activeKeys.has(k)) landedSetRef.current.delete(k);
+    }
+    for (const k of doneSetRef.current) {
+      if (!activeKeys.has(k)) doneSetRef.current.delete(k);
+    }
+  }, [flights, orientation]);
 
   const flightKeySig = flights.map((f) => f.key).join(",");
 
@@ -136,13 +146,14 @@ export function MoveFlightOverlay({
 
     const tick = (now: number) => {
       let anyRunning = false;
+      const curOrient = orientationRef.current;
 
       for (const f of activeFlights) {
         if (doneSetRef.current.has(f.key)) continue;
         const t0 = startMap.get(f.key) ?? now;
         const elapsed = now - t0;
 
-        const { start, corner, end } = buildWaypoints(f.from, f.to, orientation, f.isKnight);
+        const { start, corner, end } = buildWaypoints(f.from, f.to, curOrient, f.isKnight);
         const normMove = f.durationMs > 0 ? Math.min(1, elapsed / f.durationMs) : 1;
 
         // Smooth lift & glide along exact path (straight or rounded L-shape for knights) — no arrows!
@@ -172,7 +183,7 @@ export function MoveFlightOverlay({
         // Captured piece remains intact until attacker reaches ~74% of its move, then fades cleanly.
         const capEl = captureElsRef.current.get(f.key);
         if (capEl && f.capturedSq) {
-          const capPos = sqToCoords(f.capturedSq, orientation);
+          const capPos = sqToCoords(f.capturedSq, curOrient);
           if (normMove < 0.74) {
             capEl.style.opacity = "1";
             capEl.style.transform = `translate3d(${capPos.col * 100}%, ${capPos.row * 100}%, 0) scale(1)`;
@@ -206,7 +217,7 @@ export function MoveFlightOverlay({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [flightKeySig, orientation, onFlightLanded, onFlightDone]);
+  }, [flightKeySig, onFlightLanded, onFlightDone]);
 
   if (flights.length === 0) return null;
 

@@ -943,6 +943,8 @@ export function VyuhaApp() {
         setThinking(false);
         setTraceLoading(false);
         setReviewProgress(null);
+        setCoachEvalPending(false);
+        coachEvalRef.current = null;
         reviewStateRef.current = null;
       } else if (msg.type === "info") {
         if (msg.reqId === reqIdRef.current && reqPurposeRef.current !== "review") {
@@ -1337,10 +1339,20 @@ export function VyuhaApp() {
     let unsubProfile: (() => void) | null = null;
     let unsubOffset: (() => void) | null = null;
     let unsubCount: (() => void) | null = null;
+    let authSeq = 0;
 
-    const unsubAuth = subscribeAuth((user) => {
+    const cleanupInner = () => {
       unsubProfile?.();
       unsubProfile = null;
+      unsubOffset?.();
+      unsubOffset = null;
+      unsubCount?.();
+      unsubCount = null;
+    };
+
+    const unsubAuth = subscribeAuth((user) => {
+      const mySeq = ++authSeq;
+      cleanupInner();
       if (!user) {
         setProfile(null);
         setAuthLoading(false);
@@ -1349,24 +1361,24 @@ export function VyuhaApp() {
       setAuthLoading(true);
       void ensureUserProfile(user)
         .then((p) => {
+          if (mySeq !== authSeq) return;
           setProfile(p);
           setAuthLoading(false);
           unsubProfile = subscribeUserProfile(user.uid, (next) => {
-            if (next) setProfile(next);
+            if (mySeq === authSeq && next) setProfile(next);
           });
           unsubOffset = subscribeServerTimeOffset(setServerOffsetMs);
           unsubCount = subscribeOnlineCount(setOnlineCount);
         })
         .catch(() => {
-          setAuthLoading(false);
+          if (mySeq === authSeq) setAuthLoading(false);
         });
     });
 
     return () => {
+      authSeq += 1;
       unsubAuth();
-      unsubProfile?.();
-      unsubOffset?.();
-      unsubCount?.();
+      cleanupInner();
     };
   }, []);
 
@@ -1449,8 +1461,11 @@ export function VyuhaApp() {
       premoveTimerRef.current = null;
     }
     reqIdRef.current += 1;
+    traceReqIdRef.current += 1;
+    tracePurposeRef.current = "why";
     reviewStateRef.current = null;
     coachEvalRef.current = null;
+    setTraceLoading(false);
     setCoachEvalPending(false);
     setReviewProgress(null);
     setPremove(null);
@@ -1568,6 +1583,13 @@ export function VyuhaApp() {
         unsubOpp = subscribeOpponentPresence(opp.uid, setOnlineOppOnline);
       }
 
+      if (game.status === "finished" && game.result && profileRef.current && settledGameIdRef.current !== game.id) {
+        settledGameIdRef.current = game.id;
+        void settleMyOnlineGame(game, profileRef.current).then((delta) => {
+          if (typeof delta === "number") setOnlineRatingDelta(delta);
+        });
+      }
+
       if (game.rematchGameId && game.rematchGameId !== onlineGameId) {
         enterOnlineGame(game.rematchGameId);
         return;
@@ -1631,7 +1653,11 @@ export function VyuhaApp() {
           premoveTimerRef.current = window.setTimeout(() => {
             premoveTimerRef.current = null;
             setPremove(null);
-            void submitOnlineMove(game, myUid, queued.from, queued.to, queued.promotion, serverOffsetRef.current);
+            void submitOnlineMove(game, myUid, queued.from, queued.to, queued.promotion, serverOffsetRef.current)
+              .then((ok) => {
+                if (!ok) flashToast("Premove rejected — move not submitted.");
+              })
+              .catch(() => flashToast("Network error submitting premove."));
           }, pmWait);
         }
       }
@@ -1679,7 +1705,9 @@ export function VyuhaApp() {
         setBlackSec(onlineGame.blackMs / 1000);
         if (rem <= 0 && timeoutClaimedRef.current !== onlineGame.id) {
           timeoutClaimedRef.current = onlineGame.id;
-          void claimOnlineTimeout(onlineGame, "w");
+          void claimOnlineTimeout(onlineGame, "w").then((ok) => {
+            if (!ok && timeoutClaimedRef.current === onlineGame.id) timeoutClaimedRef.current = null;
+          });
         }
       } else {
         const rem = Math.max(0, onlineGame.blackMs - elapsed);
@@ -1687,7 +1715,9 @@ export function VyuhaApp() {
         setWhiteSec(onlineGame.whiteMs / 1000);
         if (rem <= 0 && timeoutClaimedRef.current !== onlineGame.id) {
           timeoutClaimedRef.current = onlineGame.id;
-          void claimOnlineTimeout(onlineGame, "b");
+          void claimOnlineTimeout(onlineGame, "b").then((ok) => {
+            if (!ok && timeoutClaimedRef.current === onlineGame.id) timeoutClaimedRef.current = null;
+          });
         }
       }
     }, 250);
@@ -1819,7 +1849,11 @@ export function VyuhaApp() {
           to,
           promotion,
           serverOffsetRef.current
-        );
+        )
+          .then((ok) => {
+            if (!ok) flashToast("Could not play move — sync refreshed.");
+          })
+          .catch(() => flashToast("Network error — please retry your move."));
         return true;
       }
       const prevMoves = [...uciMoves];
@@ -1866,7 +1900,7 @@ export function VyuhaApp() {
       }
       return ok;
     },
-    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState, uciMoves, fens, startFen]
+    [isAtLatest, isGameActive, chessNow, effectiveMyColor, isOnlineMode, applyMoveToState, uciMoves, fens, startFen, flashToast]
   );
 
   const handleTakeback = useCallback(() => {
@@ -2675,6 +2709,7 @@ export function VyuhaApp() {
                 />
                 <button
                   type="button"
+                  data-popover-trigger="true"
                   onClick={() => setRailPopover(railPopover === "friends" ? null : "friends")}
                   aria-label="Friends"
                   className="btn-tactile relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
@@ -2686,6 +2721,7 @@ export function VyuhaApp() {
                 </button>
                 <button
                   type="button"
+                  data-popover-trigger="true"
                   onClick={() => setRailPopover(railPopover === "notifications" ? null : "notifications")}
                   aria-label="Notifications"
                   className="btn-tactile relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
@@ -3103,7 +3139,7 @@ export function VyuhaApp() {
                   <div className="flex shrink-0 gap-1">
                     <button
                       type="button"
-                      onClick={() => void acceptOnlineDraw(onlineGame.id)}
+                      onClick={() => void acceptOnlineDraw(onlineGame.id, profile?.uid)}
                       className="btn-tactile rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white"
                     >
                       Accept

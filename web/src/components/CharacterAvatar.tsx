@@ -84,7 +84,7 @@ const GEMINI_AVATARS = new Set([
 function resolveAvatarKey(seed: string): string | null {
   const lower = seed.toLowerCase();
   if (GEMINI_AVATARS.has(lower)) return lower;
-  const normalized = lower.replace(/^coach_/, "").split("_")[0];
+  const normalized = lower.replace(/^(coach|legend)_/, "").split("_")[0];
   return GEMINI_AVATARS.has(normalized) ? normalized : null;
 }
 

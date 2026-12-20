@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Chess, Square } from "chess.js";
 import { ChessPiece, PieceCode } from "./pieces";
 import { MOVE_BADGE_META, MoveBadge } from "./MoveBadge";
@@ -431,6 +431,7 @@ export function ChessBoard({
   showCoords = true,
   onMove,
 }: ChessBoardProps) {
+  const arrowIdPrefix = useId().replace(/:/g, "");
   const effectiveCoordMode: CoordMode = coordMode ?? (showCoords ? "inside" : "off");
   const theme = BOARD_THEMES[themeId];
   const durationMs = ANIM_DURATION_MS[animMode];
@@ -760,6 +761,14 @@ export function ChessBoard({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={() => {
+        pointerOriginRef.current = null;
+        setDragState(null);
+      }}
+      onLostPointerCapture={() => {
+        pointerOriginRef.current = null;
+        setDragState(null);
+      }}
       onPointerLeave={() => setHoverSq(null)}
       className="relative aspect-square w-full select-none rounded-xl shadow-[0_14px_40px_-14px_rgba(0,0,0,0.45)] touch-none ring-1 ring-black/15 dark:ring-white/10"
     >
@@ -980,33 +989,33 @@ export function ChessBoard({
       {allArrows.length > 0 && (
         <svg className="pointer-events-none absolute inset-0 z-30 h-full w-full" viewBox="0 0 800 800">
           <defs>
-            <marker id="arrow-amber" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+            <marker id={`${arrowIdPrefix}-amber`} viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b" fillOpacity="0.9" />
             </marker>
-            <marker id="arrow-emerald" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+            <marker id={`${arrowIdPrefix}-emerald`} viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981" fillOpacity="0.94" />
             </marker>
-            <marker id="arrow-sky" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+            <marker id={`${arrowIdPrefix}-sky`} viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#0ea5e9" fillOpacity="0.92" />
             </marker>
-            <marker id="arrow-red" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
+            <marker id={`${arrowIdPrefix}-red`} viewBox="0 0 10 10" refX="4" refY="5" markerWidth="3.3" markerHeight="3.3" orient="auto">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444" fillOpacity="0.92" />
             </marker>
           </defs>
-          {allArrows.map((a) => {
+          {allArrows.map((a, idx) => {
             const { path } = buildArrowGeometry(a.from, a.to, orientation);
             const col = a.color ?? "#f59e0b";
             const markerId =
               col === "#10b981"
-                ? "url(#arrow-emerald)"
+                ? `url(#${arrowIdPrefix}-emerald)`
                 : col === "#0ea5e9"
-                ? "url(#arrow-sky)"
+                ? `url(#${arrowIdPrefix}-sky)`
                 : col === "#ef4444"
-                ? "url(#arrow-red)"
-                : "url(#arrow-amber)";
+                ? `url(#${arrowIdPrefix}-red)`
+                : `url(#${arrowIdPrefix}-amber)`;
             return (
               <path
-                key={`${a.from}-${a.to}-${col}`}
+                key={`${a.from}-${a.to}-${col}-${idx}`}
                 d={path}
                 fill="none"
                 pathLength={1}
@@ -1068,7 +1077,12 @@ export function ChessBoard({
 
       {/* Layer 6: Promotion Picker Overlay */}
       {pendingPromo && (
-        <div className="anim-backdrop-in absolute inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px]">
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPendingPromo(null);
+          }}
+          className="anim-backdrop-in absolute inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px]"
+        >
           <div className="anim-modal-in flex items-center gap-2 rounded-2xl bg-white p-3 shadow-2xl ring-1 ring-black/10 dark:bg-[#161e2e] dark:ring-white/10">
             {(["q", "r", "b", "n"] as const).map((promo) => (
               <button
@@ -1080,7 +1094,7 @@ export function ChessBoard({
                   setPendingPromo(null);
                   onMove(from, to, promo);
                 }}
-                className="btn-tactile flex h-16 w-16 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:bg-emerald-950/60"
+                className="btn-tactile flex h-16 w-16 items-center justify-center rounded-xl border border-slate-200 bg-[#f4f0e6] hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-600 dark:bg-[#e8e3d5]"
               >
                 <ChessPiece
                   code={`${pendingPromo.color}${promo}` as PieceCode}

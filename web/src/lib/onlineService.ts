@@ -366,9 +366,17 @@ export async function joinQuickMatch(
   const snap = await get(query(queueRef, orderByChild("createdAt"), limitToLast(20)));
   if (snap.exists()) {
     const candidates: QueueEntry[] = [];
+    const maxAgeMs = 10 * 60 * 1000;
+    const now = Date.now();
     snap.forEach((child: DataSnapshot) => {
       const val = child.val() as QueueEntry;
-      if (val && val.uid && val.uid !== profile.uid && !val.matchedGameId) {
+      if (
+        val &&
+        val.uid &&
+        val.uid !== profile.uid &&
+        !val.matchedGameId &&
+        (!val.createdAt || now - val.createdAt <= maxAgeMs)
+      ) {
         candidates.push(val);
       }
     });
@@ -376,6 +384,7 @@ export async function joinQuickMatch(
 
     for (const opp of candidates) {
       const oppRef = ref(fb.db, `matchmaking/${tcKey}/${opp.uid}`);
+      void oppRef;
       const gameRef = push(ref(fb.db, "games"));
       const tentativeGameId = gameRef.key!;
       const oppSeat: SeatInfo = {
@@ -426,11 +435,15 @@ export async function joinQuickMatch(
         ratingApplied: false,
       });
 
-      const tx = await runTransaction(oppRef, (cur: QueueEntry | null) => {
-        if (!cur || cur.matchedGameId) return; // abort if already claimed
-        return { ...cur, matchedGameId: tentativeGameId };
-      });
-      if (tx.committed) {
+      const tx = await runTransaction(
+        ref(fb.db, `matchmaking/${tcKey}/${opp.uid}/matchedGameId`),
+        (cur: string | null) => {
+          if (cur) return; // already claimed
+          return tentativeGameId;
+        },
+        { applyLocally: false }
+      );
+      if (tx.committed && tx.snapshot.val() === tentativeGameId) {
         await updatePresenceStatus(profile.uid, "playing");
         onMatched(tentativeGameId);
         return async () => {
@@ -442,7 +455,8 @@ export async function joinQuickMatch(
     }
   }
 
-  // 2. Otherwise enter queue and wait for another player to claim us.
+  // 2. Register disconnect cleanup BEFORE writing queue entry to prevent ghost rows.
+  await onDisconnect(myEntryRef).remove().catch(() => {});
   await set(myEntryRef, {
     uid: profile.uid,
     displayName: profile.displayName,
@@ -453,7 +467,6 @@ export async function joinQuickMatch(
     incSec,
     createdAt: serverTimestamp(),
   });
-  void onDisconnect(myEntryRef).remove();
 
   let matched = false;
   const unsub = onValue(myEntryRef, (entrySnap) => {
@@ -487,7 +500,20 @@ export async function createInviteRoom(
 
   const resolvedSide: "w" | "b" =
     colorChoice === "random" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice;
-  const code = generateInviteCode();
+  let code = "";
+  let claimedCode = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateInviteCode();
+    const existing = await get(ref(fb.db, `invites/${candidate}`));
+    if (!existing.exists()) {
+      code = candidate;
+      claimedCode = true;
+      break;
+    }
+  }
+  if (!claimedCode) {
+    throw new Error("Could not allocate a unique invite code. Please try again.");
+  }
   const gameId = await createGameRecord(profile, null, "invite", baseSec, incSec, resolvedSide, code);
 
   await set(ref(fb.db, `invites/${code}`), {
@@ -545,17 +571,42 @@ export async function joinInviteByCode(
     connected: true,
   };
 
-  const patch: Record<string, unknown> = {
-    status: "active",
-    startedAt: serverTimestamp(),
-    lastMoveAt: serverTimestamp(),
-  };
-  if (!game.white) patch.white = mySeat;
-  else if (!game.black) patch.black = mySeat;
-  else throw new Error("Room is already full.");
-
-  await update(gameRef, patch);
-  await update(inviteRef, { status: "claimed" }).catch(() => {});
+  const tx = await runTransaction(
+    gameRef,
+    (cur: OnlineGame | null) => {
+      if (!cur || cur.status !== "waiting") return;
+      if (!cur.white) {
+        return {
+          ...cur,
+          white: mySeat,
+          status: "active",
+          startedAt: Date.now(),
+          lastMoveAt: Date.now(),
+        };
+      }
+      if (!cur.black) {
+        return {
+          ...cur,
+          black: mySeat,
+          status: "active",
+          startedAt: Date.now(),
+          lastMoveAt: Date.now(),
+        };
+      }
+      return;
+    },
+    { applyLocally: false }
+  );
+  if (!tx.committed) {
+    throw new Error("This challenge link has already been used.");
+  }
+  await update(inviteRef, {
+    gameId: invite.gameId,
+    creatorUid: invite.creatorUid,
+    tcKey: game.tcKey,
+    createdAt: game.createdAt,
+    status: "claimed",
+  }).catch(() => {});
   await updatePresenceStatus(profile.uid, "playing");
   return invite.gameId;
 }
@@ -613,27 +664,11 @@ export async function submitOnlineMove(
   }
 
   const uci = `${move.from}${move.to}${move.promotion ?? ""}`;
-  const patch: Record<string, unknown> = {
-    fen: board.fen(),
-    turn: board.turn(),
-    ply: game.ply + 1,
-    lastMove: uci,
-    lastMoveSan: move.san,
-    lastMoveAt: serverTimestamp(),
-    whiteMs: nextWhiteMs,
-    blackMs: nextBlackMs,
-    drawOfferBy: null,
-    [`moves/${game.ply}`]: {
-      u: uci,
-      s: move.san,
-      t: serverTimestamp(),
-    },
-  };
-
-  if (board.isGameOver()) {
-    let result: OnlineResult = "1/2-1/2";
-    let resultReason = "50_move";
-    let winnerUid: string | null = null;
+  const isOver = board.isGameOver();
+  let result: OnlineResult = "1/2-1/2";
+  let resultReason = "50_move";
+  let winnerUid: string | null = null;
+  if (isOver) {
     if (board.isCheckmate()) {
       result = move.color === "w" ? "1-0" : "0-1";
       resultReason = "checkmate";
@@ -645,45 +680,98 @@ export async function submitOnlineMove(
     } else if (board.isInsufficientMaterial()) {
       resultReason = "insufficient";
     }
-    patch.status = "finished";
-    patch.finishedAt = serverTimestamp();
-    patch.result = result;
-    patch.resultReason = resultReason;
-    patch.winnerUid = winnerUid;
   }
 
-  await update(ref(fb.db, `games/${game.id}`), patch);
-  return true;
+  const tx = await runTransaction(
+    ref(fb.db, `games/${game.id}`),
+    (cur: OnlineGame | null) => {
+      if (!cur || cur.status !== "active") return;
+      if (cur.ply !== game.ply || cur.turn !== game.turn) return;
+      const curWhite = cur.white?.uid === uid;
+      const curBlack = cur.black?.uid === uid;
+      if ((cur.turn === "w" && !curWhite) || (cur.turn === "b" && !curBlack)) return;
+
+      const updated: OnlineGame = {
+        ...cur,
+        fen: board.fen(),
+        turn: board.turn(),
+        ply: cur.ply + 1,
+        lastMove: uci,
+        lastMoveSan: move.san,
+        lastMoveAt: Date.now(),
+        whiteMs: nextWhiteMs,
+        blackMs: nextBlackMs,
+        drawOfferBy: null,
+        moves: {
+          ...(cur.moves ?? {}),
+          [String(cur.ply)]: { u: uci, s: move.san, t: Date.now() },
+        },
+      };
+      if (isOver) {
+        updated.status = "finished";
+        updated.finishedAt = Date.now();
+        updated.result = result;
+        updated.resultReason = resultReason;
+        updated.winnerUid = winnerUid;
+      }
+      return updated;
+    },
+    { applyLocally: false }
+  );
+  return tx.committed;
 }
 
 export async function resignOnlineGame(game: OnlineGame, uid: string): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb || game.status !== "active") return;
-  const isWhite = game.white?.uid === uid;
-  const isAbort = game.ply < 2;
-  await update(ref(fb.db, `games/${game.id}`), {
-    status: isAbort ? "aborted" : "finished",
-    finishedAt: serverTimestamp(),
-    result: isAbort ? null : isWhite ? "0-1" : "1-0",
-    resultReason: isAbort ? "aborted" : "resignation",
-    winnerUid: isAbort ? null : isWhite ? game.black?.uid ?? null : game.white?.uid ?? null,
-    drawOfferBy: null,
-  });
+  await runTransaction(
+    ref(fb.db, `games/${game.id}`),
+    (cur: OnlineGame | null) => {
+      if (!cur || cur.status !== "active") return;
+      const isWhite = cur.white?.uid === uid;
+      const isBlack = cur.black?.uid === uid;
+      if (!isWhite && !isBlack) return;
+      const isAbort = (cur.ply ?? 0) < 2;
+      return {
+        ...cur,
+        status: isAbort ? "aborted" : "finished",
+        finishedAt: Date.now(),
+        result: isAbort ? null : isWhite ? "0-1" : "1-0",
+        resultReason: isAbort ? "aborted" : "resignation",
+        winnerUid: isAbort ? null : isWhite ? cur.black?.uid ?? null : cur.white?.uid ?? null,
+        drawOfferBy: null,
+      };
+    },
+    { applyLocally: false }
+  );
 }
 
-export async function claimOnlineTimeout(game: OnlineGame, timedOutColor: "w" | "b"): Promise<void> {
+export async function claimOnlineTimeout(game: OnlineGame, timedOutColor: "w" | "b"): Promise<boolean> {
   const fb = getFirebaseClient();
-  if (!fb || game.status !== "active") return;
-  await update(ref(fb.db, `games/${game.id}`), {
-    status: "finished",
-    finishedAt: serverTimestamp(),
-    result: timedOutColor === "w" ? "0-1" : "1-0",
-    resultReason: "timeout",
-    winnerUid: timedOutColor === "w" ? game.black?.uid ?? null : game.white?.uid ?? null,
-    whiteMs: timedOutColor === "w" ? 0 : game.whiteMs,
-    blackMs: timedOutColor === "b" ? 0 : game.blackMs,
-    drawOfferBy: null,
-  });
+  if (!fb || game.status !== "active") return false;
+  const tx = await runTransaction(
+    ref(fb.db, `games/${game.id}`),
+    (cur: OnlineGame | null) => {
+      if (!cur || cur.status !== "active" || cur.ply === 0 || !cur.lastMoveAt) return;
+      if (cur.turn !== timedOutColor) return;
+      const elapsed = Math.max(0, Date.now() - cur.lastMoveAt);
+      const remaining = (timedOutColor === "w" ? cur.whiteMs : cur.blackMs) - elapsed;
+      if (remaining > 500) return; // Reject premature/stale timeout claim.
+      return {
+        ...cur,
+        status: "finished",
+        finishedAt: Date.now(),
+        result: timedOutColor === "w" ? "0-1" : "1-0",
+        resultReason: "timeout",
+        winnerUid: timedOutColor === "w" ? cur.black?.uid ?? null : cur.white?.uid ?? null,
+        whiteMs: timedOutColor === "w" ? 0 : cur.whiteMs,
+        blackMs: timedOutColor === "b" ? 0 : cur.blackMs,
+        drawOfferBy: null,
+      };
+    },
+    { applyLocally: false }
+  );
+  return tx.committed;
 }
 
 export async function offerOnlineDraw(gameId: string, uid: string): Promise<void> {
@@ -698,17 +786,26 @@ export async function declineOnlineDraw(gameId: string): Promise<void> {
   await update(ref(fb.db, `games/${gameId}`), { drawOfferBy: null });
 }
 
-export async function acceptOnlineDraw(gameId: string): Promise<void> {
+export async function acceptOnlineDraw(gameId: string, myUid?: string): Promise<void> {
   const fb = getFirebaseClient();
   if (!fb) return;
-  await update(ref(fb.db, `games/${gameId}`), {
-    status: "finished",
-    finishedAt: serverTimestamp(),
-    result: "1/2-1/2",
-    resultReason: "draw_agreement",
-    winnerUid: null,
-    drawOfferBy: null,
-  });
+  await runTransaction(
+    ref(fb.db, `games/${gameId}`),
+    (cur: OnlineGame | null) => {
+      if (!cur || cur.status !== "active") return;
+      if (!cur.drawOfferBy || (myUid && cur.drawOfferBy === myUid)) return;
+      return {
+        ...cur,
+        status: "finished",
+        finishedAt: Date.now(),
+        result: "1/2-1/2",
+        resultReason: "draw_agreement",
+        winnerUid: null,
+        drawOfferBy: null,
+      };
+    },
+    { applyLocally: false }
+  );
 }
 
 export async function requestOrAcceptRematch(
@@ -719,23 +816,33 @@ export async function requestOrAcceptRematch(
   if (!fb) return null;
   if (game.rematchGameId) return game.rematchGameId;
 
-  if (game.rematchBy && game.rematchBy !== profile.uid) {
-    const opp = game.white?.uid === profile.uid ? game.black : game.white;
+  const gameRef = ref(fb.db, `games/${game.id}`);
+  const snap = await get(gameRef);
+  if (!snap.exists()) return null;
+  const fresh = { id: game.id, ...(snap.val() as Omit<OnlineGame, "id">) };
+  if (fresh.rematchGameId) return fresh.rematchGameId;
+
+  if (fresh.rematchBy && fresh.rematchBy !== profile.uid) {
+    const opp = fresh.white?.uid === profile.uid ? fresh.black : fresh.white;
     if (!opp) return null;
-    const prevWasWhite = game.white?.uid === profile.uid;
+    const prevWasWhite = fresh.white?.uid === profile.uid;
     const newGameId = await createGameRecord(
       profile,
       opp,
-      game.mode,
-      game.baseSec,
-      game.incSec,
+      fresh.mode,
+      fresh.baseSec,
+      fresh.incSec,
       prevWasWhite ? "b" : "w"
     );
-    await update(ref(fb.db, `games/${game.id}`), { rematchGameId: newGameId });
-    return newGameId;
+    const tx = await runTransaction(
+      ref(fb.db, `games/${game.id}/rematchGameId`),
+      (cur: string | null) => (cur ? undefined : newGameId),
+      { applyLocally: false }
+    );
+    return tx.committed ? newGameId : (tx.snapshot.val() as string | null);
   }
 
-  await update(ref(fb.db, `games/${game.id}`), { rematchBy: profile.uid });
+  await update(gameRef, { rematchBy: profile.uid });
   return null;
 }
 
@@ -789,39 +896,46 @@ export async function settleMyOnlineGame(
 
   let ratingAfter = Math.max(100, mySeatRating + delta);
   try {
+    // Exactly-once sentinel inside `users/${uid}` prevents double-applying Elo across tabs/retries.
     const userRef = ref(fb.db, `users/${profile.uid}`);
-    const tx = await runTransaction(userRef, (cur: UserProfile | null) => {
-      if (!cur) return cur;
-      const prevRating = cur.ratings?.[category] ?? 1200;
-      const nextRating = Math.max(100, Math.min(3500, prevRating + delta));
-      const prevPeak = cur.peakRatings?.[category] ?? prevRating;
-      const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 };
-      const nextStreak =
-        score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0;
-      return {
-        ...cur,
-        lastSeen: Date.now(),
-        ratings: { ...cur.ratings, [category]: nextRating },
-        peakRatings: {
-          bullet: cur.peakRatings?.bullet ?? cur.ratings?.bullet ?? 1200,
-          blitz: cur.peakRatings?.blitz ?? cur.ratings?.blitz ?? 1200,
-          rapid: cur.peakRatings?.rapid ?? cur.ratings?.rapid ?? 1200,
-          [category]: Math.max(prevPeak, nextRating),
-        },
-        stats: {
-          ...stats,
-          wins: stats.wins + (score === 1 ? 1 : 0),
-          losses: stats.losses + (score === 0 ? 1 : 0),
-          draws: stats.draws + (score === 0.5 ? 1 : 0),
-          streak: nextStreak,
-          bestStreak: Math.max(stats.bestStreak ?? 0, nextStreak),
-        },
-      };
-    });
+    const tx = await runTransaction(
+      userRef,
+      (cur: (UserProfile & { settledGames?: Record<string, boolean> }) | null) => {
+        if (!cur) return; // abort instead of sending null (never delete profile!)
+        if (cur.settledGames?.[game.id]) return; // already settled atomically
+        const prevRating = cur.ratings?.[category] ?? 1200;
+        const nextRating = Math.max(100, Math.min(3500, prevRating + delta));
+        const prevPeak = cur.peakRatings?.[category] ?? prevRating;
+        const stats = cur.stats ?? { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0, bestStreak: 0 };
+        const nextStreak =
+          score === 1 ? Math.max(0, stats.streak) + 1 : score === 0 ? Math.min(0, stats.streak) - 1 : 0;
+        return {
+          ...cur,
+          lastSeen: Date.now(),
+          ratings: { ...cur.ratings, [category]: nextRating },
+          peakRatings: {
+            bullet: cur.peakRatings?.bullet ?? cur.ratings?.bullet ?? 1200,
+            blitz: cur.peakRatings?.blitz ?? cur.ratings?.blitz ?? 1200,
+            rapid: cur.peakRatings?.rapid ?? cur.ratings?.rapid ?? 1200,
+            [category]: Math.max(prevPeak, nextRating),
+          },
+          stats: {
+            ...stats,
+            wins: stats.wins + (score === 1 ? 1 : 0),
+            losses: stats.losses + (score === 0 ? 1 : 0),
+            draws: stats.draws + (score === 0.5 ? 1 : 0),
+            streak: nextStreak,
+            bestStreak: Math.max(stats.bestStreak ?? 0, nextStreak),
+          },
+          settledGames: { ...(cur.settledGames ?? {}), [game.id]: true },
+        };
+      },
+      { applyLocally: false }
+    );
 
     const updated = tx.snapshot.val() as UserProfile | null;
     ratingAfter = updated?.ratings?.[category] ?? ratingAfter;
-    if (updated) {
+    if (tx.committed && updated) {
       const gamesPlayed =
         (updated.stats?.wins ?? 0) + (updated.stats?.losses ?? 0) + (updated.stats?.draws ?? 0);
       await Promise.all([

@@ -37,11 +37,11 @@ export function EditProfileModal({ open, profile, onSaved, onClose }: EditProfil
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !saving) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -63,7 +63,7 @@ export function EditProfileModal({ open, profile, onSaved, onClose }: EditProfil
   return (
     <div
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
       className="anim-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[3px]"
       role="dialog"

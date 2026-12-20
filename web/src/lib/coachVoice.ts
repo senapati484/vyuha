@@ -190,10 +190,18 @@ class CoachVoiceManager {
   private statusListeners = new Set<(s: NeuralState) => void>();
   private cache = new Map<string, string>(); // cacheKey -> objectURL
   private activeAudio: HTMLAudioElement | null = null;
+  private activeOnEnd: (() => void) | null = null;
   private activeReqId = 0;
   private pendingCallbacks = new Map<
     number,
-    { onStart?: () => void; onEnd?: () => void; text: string; coach: CoachProfile; rateMultiplier: number }
+    {
+      onStart?: () => void;
+      onEnd?: () => void;
+      text: string;
+      coach: CoachProfile;
+      rateMultiplier: number;
+      overrideVoiceName?: string | null;
+    }
   >();
 
   isSupported() {
@@ -237,7 +245,11 @@ class CoachVoiceManager {
       } else if (msg.type === "audio") {
         const blob = new Blob([msg.buffer], { type: msg.mimeType || "audio/wav" });
         const url = URL.createObjectURL(blob);
-        if (this.cache.size > 48) {
+        const existingUrl = this.cache.get(msg.cacheKey);
+        if (existingUrl) {
+          URL.revokeObjectURL(existingUrl);
+          this.cache.delete(msg.cacheKey);
+        } else if (this.cache.size >= 48) {
           const firstKey = this.cache.keys().next().value;
           if (firstKey) {
             URL.revokeObjectURL(this.cache.get(firstKey)!);
@@ -254,9 +266,9 @@ class CoachVoiceManager {
         const cb = this.pendingCallbacks.get(msg.reqId);
         this.pendingCallbacks.delete(msg.reqId);
         if (cb && msg.reqId === this.activeReqId) {
-          // Graceful fallback to Enhanced System Voice
           this.speakSystem(cb.text, cb.coach, {
             rateMultiplier: cb.rateMultiplier,
+            overrideVoiceName: cb.overrideVoiceName,
             onStart: cb.onStart,
             onEnd: cb.onEnd,
           });
@@ -264,6 +276,9 @@ class CoachVoiceManager {
       }
     };
     w.onerror = () => {
+      const pending = Array.from(this.pendingCallbacks.values());
+      this.pendingCallbacks.clear();
+      for (const cb of pending) cb.onEnd?.();
       this.emitStatus({ status: "error", progress: 0, error: "Neural voice worker failed to load." });
     };
     this.worker = w;
@@ -284,13 +299,20 @@ class CoachVoiceManager {
     }
     const audio = new Audio(url);
     this.activeAudio = audio;
+    this.activeOnEnd = onEnd ?? null;
     audio.onplay = () => onStart?.();
     audio.onended = () => {
-      if (this.activeAudio === audio) this.activeAudio = null;
+      if (this.activeAudio === audio) {
+        this.activeAudio = null;
+        this.activeOnEnd = null;
+      }
       onEnd?.();
     };
     audio.onerror = () => {
-      if (this.activeAudio === audio) this.activeAudio = null;
+      if (this.activeAudio === audio) {
+        this.activeAudio = null;
+        this.activeOnEnd = null;
+      }
       onEnd?.();
     };
     void audio.play().catch(() => {
@@ -331,9 +353,18 @@ class CoachVoiceManager {
       utter.pitch = Math.max(0.9, Math.min(1.12, coach.voicePitch));
       const mult = opts?.rateMultiplier ?? 1;
       utter.rate = Math.max(0.78, Math.min(1.32, coach.voiceRate * mult));
-      utter.onstart = () => opts?.onStart?.();
-      utter.onend = () => opts?.onEnd?.();
-      utter.onerror = () => opts?.onEnd?.();
+      utter.onstart = () => {
+        this.activeOnEnd = opts?.onEnd ?? null;
+        opts?.onStart?.();
+      };
+      utter.onend = () => {
+        if (this.activeOnEnd === opts?.onEnd) this.activeOnEnd = null;
+        opts?.onEnd?.();
+      };
+      utter.onerror = () => {
+        if (this.activeOnEnd === opts?.onEnd) this.activeOnEnd = null;
+        opts?.onEnd?.();
+      };
       window.speechSynthesis.speak(utter);
     } catch {
       opts?.onEnd?.();
@@ -380,6 +411,7 @@ class CoachVoiceManager {
           text,
           coach,
           rateMultiplier,
+          overrideVoiceName: opts?.overrideVoiceName,
         });
         if (this.neuralState.status === "idle") {
           // Speak immediately with system voice while model warms up in background for next move!
@@ -410,8 +442,13 @@ class CoachVoiceManager {
   }
 
   stop() {
+    const prevReq = this.activeReqId;
     this.activeReqId += 1;
+    this.worker?.postMessage({ type: "cancel", reqId: prevReq });
+    const pending = Array.from(this.pendingCallbacks.values());
     this.pendingCallbacks.clear();
+    const endCb = this.activeOnEnd;
+    this.activeOnEnd = null;
     if (this.activeAudio) {
       this.activeAudio.pause();
       this.activeAudio = null;
@@ -423,6 +460,8 @@ class CoachVoiceManager {
         // Ignore browser speech errors.
       }
     }
+    endCb?.();
+    for (const cb of pending) cb.onEnd?.();
   }
 }
 

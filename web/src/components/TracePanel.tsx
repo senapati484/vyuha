@@ -33,7 +33,9 @@ function fmtCp(v: number): string {
 
 function humanizeTraceSummary(summary: string): string {
   return summary
-    .replace(/\b([a-h][1-8])([a-h][1-8])([qrbn])?\b/gi, (_m, f, t) => `${f}→${t}`)
+    .replace(/\b([a-h][1-8])([a-h][1-8])([qrbn])?\b/gi, (_m, f, t, p) =>
+      p ? `${f}→${t}=${String(p).toUpperCase()}` : `${f}→${t}`
+    )
     .replace(/Key positional shifts \(cp\):\s*/gi, "Key positional shifts: ")
     .trim();
 }
@@ -107,9 +109,9 @@ export function TracePanel({ trace, loading, onExplainLatest, canExplain }: Trac
                 {trace.threats.map((t, i) => (
                   <span
                     key={`${t.kind}-${t.square}-${i}`}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium ${THREAT_STYLE[t.kind] ?? "bg-slate-200 text-slate-700"}`}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium ${THREAT_STYLE[t.kind] ?? "bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-200"}`}
                   >
-                    {t.kind.replace("_", " ")} · <span className="font-mono">{t.square}</span>
+                    {t.kind.replaceAll("_", " ")} · <span className="font-mono">{t.square}</span>
                   </span>
                 ))}
               </div>

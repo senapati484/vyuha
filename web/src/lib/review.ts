@@ -37,8 +37,8 @@ export interface GameReviewSummary {
 
 /** Converts centipawns (from White's perspective) to White win probability in [0, 100]. */
 export function cpToWinPct(cp: number, mate: number | null = null): number {
-  if (cp >= 90000) return 100;
-  if (cp <= -90000) return 0;
+  if (cp >= 29000) return 100;
+  if (cp <= -29000) return 0;
   if (mate !== null) {
     return mate > 0 ? 100 : 0;
   }

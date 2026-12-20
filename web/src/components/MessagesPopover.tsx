@@ -58,6 +58,7 @@ export function MessagesPopover({
   const [pickingFriend, setPickingFriend] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [sendError, setSendError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const threadId = profile && activePeer ? dmThreadId(profile.uid, activePeer.uid) : null;
@@ -69,6 +70,7 @@ export function MessagesPopover({
     void markDmThreadRead(profile.uid, threadId);
     return subscribeDmMessages(threadId, (list) => {
       setMessages(list);
+      if (list.length > 0) void markDmThreadRead(profile.uid, threadId);
       window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 40);
     });
   }, [profile, threadId]);
@@ -82,8 +84,14 @@ export function MessagesPopover({
     e.preventDefault();
     if (!profile || !activePeer || !draft.trim()) return;
     const text = draft;
+    setSendError(null);
     setDraft("");
-    await sendDirectMessage(profile, activePeer, text);
+    try {
+      await sendDirectMessage(profile, activePeer, text);
+    } catch (err) {
+      setDraft(text);
+      setSendError(err instanceof Error ? err.message : "Could not send message.");
+    }
   };
 
   return (
@@ -154,6 +162,8 @@ export function MessagesPopover({
               onClick={() => {
                 setActivePeer(null);
                 setMessages([]);
+                setSendError(null);
+                onClearInitialPeer();
               }}
               className="btn-tactile rounded-lg p-1 hover:bg-[var(--surface-subtle)]"
             >
@@ -194,6 +204,11 @@ export function MessagesPopover({
             <div ref={endRef} />
           </div>
 
+          {sendError && (
+            <p className="border-t border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-[10.5px] font-medium text-rose-700 dark:text-rose-300">
+              {sendError}
+            </p>
+          )}
           <form
             onSubmit={(e) => void handleSend(e)}
             className="flex items-center gap-1.5 border-t border-[var(--border-hairline)] p-2"

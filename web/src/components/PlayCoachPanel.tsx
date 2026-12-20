@@ -296,6 +296,7 @@ export function PlayCoachPanel({
               <button
                 type="button"
                 role="switch"
+                aria-label="Pause on blunders"
                 aria-checked={pauseOnBlunder}
                 onClick={() => onPauseOnBlunder(!pauseOnBlunder)}
                 className={`relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors ${

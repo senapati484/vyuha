@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Bot, GraduationCap, History, Sparkles, Swords, Trophy, Users } from "lucide-react";
-import { LADDER_BOTS } from "@/engine/protocol";
+import { TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 
 interface PlayHubCardProps {
   activeBotName: string;
@@ -41,7 +41,7 @@ export function PlayHubCard({
     },
     {
       title: "Play Bots",
-      sub: `${LADDER_BOTS.length} calibrated bots · now vs ${activeBotName} (${activeBotElo})`,
+      sub: `${TOTAL_BOT_COUNT} bots & legends · now vs ${activeBotName} (${activeBotElo})`,
       Icon: Bot,
       accent: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
       onClick: onPlayBots,
