@@ -6,8 +6,8 @@
 
 use vyuha_core::{Board, Move, MoveList};
 use vyuha_search::{
-    evaluate_breakdown, generate_trace, score_to_mate_moves, search_with_strength, SearchLimits,
-    Searcher, StrengthKnobs,
+    evaluate_breakdown, generate_trace, score_to_mate_moves, search_with_strength_candidates,
+    top_candidates, SearchLimits, Searcher, StrengthKnobs,
 };
 use wasm_bindgen::prelude::*;
 
@@ -190,7 +190,7 @@ impl VyuhaEngine {
             max_nodes: if max_nodes > 0 { Some(max_nodes) } else { None },
             ..SearchLimits::default()
         };
-        let res = search_with_strength(&mut self.searcher, &mut self.board, &limits, &knobs);
+        let (res, top_raw) = search_with_strength_candidates(&mut self.searcher, &mut self.board, &limits, &knobs);
         let mate_json = match score_to_mate_moves(res.score) {
             Some(m) => m.to_string(),
             None => "null".to_string(),
@@ -201,8 +201,13 @@ impl VyuhaEngine {
             .map(|m| format!("\"{}\"", m.to_uci()))
             .collect::<Vec<_>>()
             .join(",");
+        let top_json = top_raw
+            .iter()
+            .map(|c| format!("{{\"move\":\"{}\",\"score\":{}}}", c.mv.to_uci(), c.score))
+            .collect::<Vec<_>>()
+            .join(",");
         format!(
-            "{{\"bestMove\":\"{}\",\"score\":{},\"mate\":{},\"depth\":{},\"seldepth\":{},\"nodes\":{},\"hashfull\":{},\"pv\":[{}]}}",
+            "{{\"bestMove\":\"{}\",\"score\":{},\"mate\":{},\"depth\":{},\"seldepth\":{},\"nodes\":{},\"hashfull\":{},\"pv\":[{}],\"topLines\":[{}]}}",
             res.best_move.to_uci(),
             res.score,
             mate_json,
@@ -210,8 +215,26 @@ impl VyuhaEngine {
             res.seldepth,
             res.nodes,
             res.hashfull,
-            pv_json
+            pv_json,
+            top_json
         )
+    }
+
+    /// Returns top `count` legal root candidates (sorted best-first, mover POV) as JSON.
+    pub fn top_candidates_json(&mut self, depth: u8, max_nodes_per_move: u64, count: usize) -> String {
+        let (cands, _) = top_candidates(
+            &mut self.searcher,
+            &mut self.board,
+            depth.clamp(1, 4),
+            max_nodes_per_move,
+            count.clamp(1, 8),
+        );
+        let items = cands
+            .iter()
+            .map(|c| format!("{{\"move\":\"{}\",\"score\":{}}}", c.mv.to_uci(), c.score))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("[{items}]")
     }
 
     /// Generates a verified ReasoningTrace JSON (`"Why this move?"`) for `move_uci`.

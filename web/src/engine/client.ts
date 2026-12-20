@@ -62,6 +62,7 @@ function createTauriEngineClient(): EngineClient {
                 multipv: msg.multipv ?? 1,
                 tempCp: msg.tempCp ?? 0,
                 mistakeElo: msg.mistakeElo ?? 0,
+                wantTopLines: Boolean(msg.wantTopLines),
               },
             });
             break;

@@ -71,7 +71,7 @@ import {
   CoachFeedback,
   uciToSan,
 } from "@/lib/coachCommentary";
-import { pickLegendOpeningMove } from "@/lib/coachStyle";
+import { chooseStyledCandidate, pickLegendOpeningMove } from "@/lib/coachStyle";
 import {
   fetchGameArchive,
   loadLocalBotProgress,
@@ -1192,6 +1192,34 @@ export function VyuhaApp() {
             speakCoach(`Take a look at ${sanHint} — it activates your position nicely.`);
           }
         } else {
+          // Signature middlegame style selection for Legend Coaches & Play Bots legends.
+          let chosenMove = bm;
+          const curFenNow = fensRef.current[fensRef.current.length - 1] ?? "startpos";
+          const curBot = botRef.current;
+          const activeCoach = coachModeActiveRef.current
+            ? selectedCoachRef.current
+            : curBot.id.startsWith("legend_")
+            ? VYUHA_COACHES.find((c) => c.id === curBot.id.slice("legend_".length)) ?? null
+            : null;
+          const curAdaptive = adaptiveRef.current;
+          const curElo = curAdaptive.enabled ? curAdaptive.currentElo : curBot.elo;
+          if (activeCoach && curElo >= 1100 && msg.topLines && msg.topLines.length > 1) {
+            const styled = chooseStyledCandidate(activeCoach, curFenNow, msg.topLines);
+            if (styled && styled.length >= 4) {
+              try {
+                const probe = new Chess(curFenNow);
+                const legal = probe.move({
+                  from: styled.slice(0, 2),
+                  to: styled.slice(2, 4),
+                  promotion: styled.length > 4 ? styled[4] : undefined,
+                });
+                if (legal) chosenMove = styled;
+              } catch {
+                // Keep engine's raw bestMove on any invalid candidate.
+              }
+            }
+          }
+
           const preMoves = [...uciMovesRef.current];
           const preFen = startFenRef.current;
           traceReqIdRef.current += 1;
@@ -1201,19 +1229,22 @@ export function VyuhaApp() {
             reqId: traceReqIdRef.current,
             fen: preFen,
             moves: preMoves,
-            moveUci: bm,
+            moveUci: chosenMove,
             depth: 2,
           });
           const botEdgeCp = msg.mate !== null ? (msg.mate > 0 ? 800 : -800) : msg.score;
           setAdaptive((prev) => (prev.enabled ? stepAdaptiveElo(prev, -botEdgeCp) : prev));
 
-          const from = bm.slice(0, 2);
-          const to = bm.slice(2, 4);
-          const promo = bm.length > 4 ? bm[4] : undefined;
+          const from = chosenMove.slice(0, 2);
+          const to = chosenMove.slice(2, 4);
+          const promo = chosenMove.length > 4 ? chosenMove[4] : undefined;
 
           // Natural human-like bot thinking delay (subtracts real search time so deep positions don't double-wait).
           const curTc = tcRef.current;
-          const jitter = ((msg.reqId * 137 + bm.charCodeAt(0) * 31 + bm.charCodeAt(2) * 17) % 100) / 100;
+          const jitter =
+            ((msg.reqId * 137 + chosenMove.charCodeAt(0) * 31 + chosenMove.charCodeAt(2) * 17) %
+              100) /
+            100;
           const minThinkBeat =
             curTc.baseSec === 0 || curTc.baseSec >= 600
               ? Math.round(480 + jitter * 370) // 0.48s – 0.85s crisp rapid/casual pause
@@ -1322,6 +1353,7 @@ export function VyuhaApp() {
       multipv: activeKnobs.multipv,
       tempCp: activeKnobs.tempCp,
       mistakeElo: activeElo < 1900 ? activeElo : 0,
+      wantTopLines: Boolean(legendId && activeElo >= 1100),
     });
   }, [
     isOnlineMode,

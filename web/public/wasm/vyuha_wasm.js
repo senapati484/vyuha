@@ -217,6 +217,25 @@ export class VyuhaEngine {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
     }
+    /**
+     * Returns top `count` legal root candidates (sorted best-first, mover POV) as JSON.
+     * @param {number} depth
+     * @param {bigint} max_nodes_per_move
+     * @param {number} count
+     * @returns {string}
+     */
+    top_candidates_json(depth, max_nodes_per_move, count) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.vyuhaengine_top_candidates_json(this.__wbg_ptr, depth, max_nodes_per_move, count);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
 }
 if (Symbol.dispose) VyuhaEngine.prototype[Symbol.dispose] = VyuhaEngine.prototype.free;
 function __wbg_get_imports() {

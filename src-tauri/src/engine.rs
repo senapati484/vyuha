@@ -14,8 +14,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, State};
 use vyuha_core::{Board, Move};
 use vyuha_search::{
-    generate_trace, score_to_mate_moves, search_with_strength, SearchLimits, Searcher,
-    StrengthKnobs,
+    generate_trace, score_to_mate_moves, search_with_strength_candidates, top_candidates,
+    SearchLimits, Searcher, StrengthKnobs,
 };
 
 const EVENT_NAME: &str = "vyuha-engine";
@@ -41,6 +41,8 @@ pub struct GoRequest {
     pub temp_cp: u32,
     #[serde(default)]
     pub mistake_elo: u16,
+    #[serde(default)]
+    pub want_top_lines: bool,
 }
 
 fn default_multipv() -> usize {
@@ -233,7 +235,8 @@ impl EngineState {
                                     },
                                     ..SearchLimits::default()
                                 };
-                                let res = search_with_strength(s, &mut board, &limits, &knobs);
+                                let (res, top_raw) =
+                                    search_with_strength_candidates(s, &mut board, &limits, &knobs);
                                 if cancel_worker.load(Ordering::SeqCst)
                                     || active_worker.load(Ordering::SeqCst) != req.req_id
                                 {
@@ -245,6 +248,15 @@ impl EngineState {
                                     res.pv.iter().map(|m| m.to_uci()).collect();
                                 let mate = score_to_mate_moves(res.score);
                                 let bm = res.best_move.to_uci();
+                                let top_lines: Vec<serde_json::Value> = top_raw
+                                    .iter()
+                                    .map(|c| {
+                                        serde_json::json!({
+                                            "move": c.mv.to_uci(),
+                                            "score": c.score,
+                                        })
+                                    })
+                                    .collect();
                                 emit_json(
                                     &app,
                                     serde_json::json!({
@@ -272,6 +284,7 @@ impl EngineState {
                                         "depth": res.depth,
                                         "nodes": res.nodes,
                                         "pv": pv,
+                                        "topLines": top_lines,
                                     }),
                                 );
                                 continue;
@@ -337,6 +350,33 @@ impl EngineState {
                                     || bm.is_empty()
                                     || bm == "0000"
                                 {
+                                    let top_lines: Vec<serde_json::Value> =
+                                        if req.want_top_lines && mate.is_none() && !bm.is_empty() && bm != "0000" {
+                                            let (cands, _) = top_candidates(
+                                                s,
+                                                &mut board,
+                                                res.depth.clamp(2, 4),
+                                                2_500,
+                                                6,
+                                            );
+                                            let mut merged = Vec::with_capacity(6);
+                                            merged.push(serde_json::json!({
+                                                "move": bm,
+                                                "score": res.score,
+                                            }));
+                                            for c in cands {
+                                                let u = c.mv.to_uci();
+                                                if u != bm && merged.len() < 6 {
+                                                    merged.push(serde_json::json!({
+                                                        "move": u,
+                                                        "score": c.score,
+                                                    }));
+                                                }
+                                            }
+                                            merged
+                                        } else {
+                                            Vec::new()
+                                        };
                                     emit_json(
                                         &app,
                                         serde_json::json!({
@@ -348,6 +388,7 @@ impl EngineState {
                                             "depth": res.depth,
                                             "nodes": res.nodes,
                                             "pv": pv,
+                                            "topLines": top_lines,
                                         }),
                                     );
                                     break;

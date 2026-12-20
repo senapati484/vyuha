@@ -72,6 +72,7 @@ self.onmessage = async (event) => {
       const multipv = msg.multipv || 1;
       const tempCp = msg.tempCp || 0;
       const mistakeElo = msg.mistakeElo || 0;
+      const wantTopLines = Boolean(msg.wantTopLines);
       const startTime = performance.now();
 
       // Use MultiPV + noise + blind-spot model + softmax weakening for lower-Elo bots.
@@ -112,6 +113,7 @@ self.onmessage = async (event) => {
             depth: res.depth,
             nodes: res.nodes,
             pv: res.pv,
+            topLines: Array.isArray(res.topLines) ? res.topLines : undefined,
           });
         }, 0);
         return;
@@ -152,6 +154,26 @@ self.onmessage = async (event) => {
         const hitDepth = depth >= depthCap;
 
         if (hitMate || hitNodes || hitTime || hitDepth || !res.bestMove || res.bestMove === "0000") {
+          let topLines;
+          if (wantTopLines && !hitMate && lastResult.bestMove && lastResult.bestMove !== "0000") {
+            try {
+              const candRaw = engine.top_candidates_json(
+                Math.min(4, Math.max(2, lastResult.depth || 2)),
+                BigInt(2500),
+                6
+              );
+              const parsed = JSON.parse(candRaw);
+              const merged = [{ move: lastResult.bestMove, score: lastResult.score }];
+              for (const c of parsed) {
+                if (c && c.move && c.move !== lastResult.bestMove && merged.length < 6) {
+                  merged.push(c);
+                }
+              }
+              topLines = merged;
+            } catch {
+              // Non-fatal: fall back to raw bestMove.
+            }
+          }
           self.postMessage({
             type: "bestmove",
             reqId,
@@ -161,6 +183,7 @@ self.onmessage = async (event) => {
             depth: lastResult.depth,
             nodes: lastResult.nodes,
             pv: lastResult.pv,
+            topLines,
           });
           return;
         }

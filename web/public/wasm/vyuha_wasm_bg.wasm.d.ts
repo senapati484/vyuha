@@ -15,6 +15,7 @@ export const vyuhaengine_search_limited: (a: number, b: number, c: bigint, d: nu
 export const vyuhaengine_search_step: (a: number, b: number, c: bigint) => [number, number];
 export const vyuhaengine_set_position: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const vyuhaengine_side_to_move: (a: number) => [number, number];
+export const vyuhaengine_top_candidates_json: (a: number, b: number, c: bigint, d: number) => [number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;
 export const __wbindgen_malloc: (a: number, b: number) => number;

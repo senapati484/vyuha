@@ -127,7 +127,7 @@ export function CharacterAvatar({
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={`/avatars/${avatarKey}.webp?v=2`}
+          src={`/avatars/${avatarKey}.webp?v=${avatarKey === "steinitz" || avatarKey === "menchik" ? 3 : 2}`}
           alt=""
           draggable={false}
           className="h-full w-full object-cover"

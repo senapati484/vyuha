@@ -184,13 +184,28 @@ pub fn sample_candidate(
     RootCandidate { mv: noisy[0].0, score: noisy[0].2 }
 }
 
-/// Runs a strength-limited search using `knobs` while capping by `limits`.
-pub fn search_with_strength(
+/// Scores the top `count` legal root moves at `depth` (sorted best-first, mover POV).
+pub fn top_candidates(
+    searcher: &mut Searcher,
+    board: &mut Board,
+    depth: u8,
+    max_nodes_per_move: u64,
+    count: usize,
+) -> (Vec<RootCandidate>, u64) {
+    let (mut cands, nodes) = score_root_candidates(searcher, board, depth.clamp(1, 5), max_nodes_per_move);
+    cands.truncate(count.max(1));
+    (cands, nodes)
+}
+
+/// Runs a strength-limited search using `knobs` while capping by `limits`,
+/// also returning the raw top-6 legal root candidates (mover POV, before noise/mistakes)
+/// so persona/style selectors can pick signature moves at zero extra search cost.
+pub fn search_with_strength_candidates(
     searcher: &mut Searcher,
     board: &mut Board,
     limits: &SearchLimits,
     knobs: &StrengthKnobs,
-) -> SearchResult {
+) -> (SearchResult, Vec<RootCandidate>) {
     // Merge external search limits with bot knob caps.
     let effective_depth = match (limits.max_depth, knobs.max_depth) {
         (Some(a), 0) => Some(a),
@@ -210,22 +225,31 @@ pub fn search_with_strength(
         let mut capped = limits.clone();
         capped.max_depth = effective_depth;
         capped.max_nodes = effective_nodes;
-        return searcher.search(board, &capped);
+        let res = searcher.search(board, &capped);
+        let cands = if res.best_move != Move::NONE {
+            vec![RootCandidate { mv: res.best_move, score: res.score }]
+        } else {
+            vec![]
+        };
+        return (res, cands);
     }
 
     let mut legal = MoveList::new();
     board.generate_legal_moves(&mut legal);
     if legal.is_empty() {
-        return SearchResult {
-            best_move: Move::NONE,
-            score: if board.in_check() { mated_in(0) } else { DRAW_SCORE },
-            depth: 0,
-            seldepth: 0,
-            nodes: 0,
-            elapsed_ms: 0,
-            hashfull: searcher.hashfull(),
-            pv: vec![],
-        };
+        return (
+            SearchResult {
+                best_move: Move::NONE,
+                score: if board.in_check() { mated_in(0) } else { DRAW_SCORE },
+                depth: 0,
+                seldepth: 0,
+                nodes: 0,
+                elapsed_ms: 0,
+                hashfull: searcher.hashfull(),
+                pv: vec![],
+            },
+            vec![],
+        );
     }
 
     let depth = effective_depth.unwrap_or(2).clamp(1, 5);
@@ -235,6 +259,7 @@ pub fn search_with_strength(
         .unwrap_or(0);
 
     let (candidates, nodes) = score_root_candidates(searcher, board, depth, per_move_nodes);
+    let top_raw: Vec<RootCandidate> = candidates.iter().copied().take(6).collect();
     let seed = if knobs.rng_seed != 0 {
         knobs.rng_seed
     } else {
@@ -254,16 +279,29 @@ pub fn search_with_strength(
     );
 
     let _ = INFINITY;
-    SearchResult {
-        best_move: picked.mv,
-        score: picked.score,
-        depth,
-        seldepth: depth,
-        nodes,
-        elapsed_ms: 1,
-        hashfull: searcher.hashfull(),
-        pv: vec![picked.mv],
-    }
+    (
+        SearchResult {
+            best_move: picked.mv,
+            score: picked.score,
+            depth,
+            seldepth: depth,
+            nodes,
+            elapsed_ms: 1,
+            hashfull: searcher.hashfull(),
+            pv: vec![picked.mv],
+        },
+        top_raw,
+    )
+}
+
+/// Runs a strength-limited search using `knobs` while capping by `limits`.
+pub fn search_with_strength(
+    searcher: &mut Searcher,
+    board: &mut Board,
+    limits: &SearchLimits,
+    knobs: &StrengthKnobs,
+) -> SearchResult {
+    search_with_strength_candidates(searcher, board, limits, knobs).0
 }
 
 #[cfg(test)]
@@ -293,5 +331,21 @@ mod tests {
         assert!(weak.eval_noise_cp > 0);
         assert_eq!(strong.max_depth, 0);
         assert_eq!(strong.eval_noise_cp, 0);
+    }
+
+    #[test]
+    fn top_candidates_returns_sorted_legal_moves() {
+        let mut b = Board::startpos();
+        let mut s = Searcher::new(8);
+        let (cands, _) = top_candidates(&mut s, &mut b, 2, 0, 5);
+        assert_eq!(cands.len(), 5);
+        for w in cands.windows(2) {
+            assert!(w[0].score >= w[1].score);
+        }
+        let mut legal = MoveList::new();
+        b.generate_legal_moves(&mut legal);
+        for c in cands {
+            assert!(legal.as_slice().contains(&c.mv));
+        }
     }
 }

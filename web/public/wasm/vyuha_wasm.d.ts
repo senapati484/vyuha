@@ -40,6 +40,10 @@ export class VyuhaEngine {
      */
     set_position(fen: string, moves_json: string): void;
     side_to_move(): string;
+    /**
+     * Returns top `count` legal root candidates (sorted best-first, mover POV) as JSON.
+     */
+    top_candidates_json(depth: number, max_nodes_per_move: bigint, count: number): string;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -60,6 +64,7 @@ export interface InitOutput {
     readonly vyuhaengine_search_step: (a: number, b: number, c: bigint) => [number, number];
     readonly vyuhaengine_set_position: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly vyuhaengine_side_to_move: (a: number) => [number, number];
+    readonly vyuhaengine_top_candidates_json: (a: number, b: number, c: bigint, d: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

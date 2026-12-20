@@ -50,6 +50,7 @@ export interface BestMoveMsg {
   depth: number;
   nodes: number;
   pv: string[];
+  topLines?: { move: string; score: number }[];
 }
 
 export interface ThreatItem {
@@ -114,5 +115,6 @@ export type WorkerCommand =
       multipv?: number;
       tempCp?: number;
       mistakeElo?: number;
+      wantTopLines?: boolean;
     }
   | { type: "stop" };

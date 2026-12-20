@@ -18,7 +18,10 @@ pub use mistake::{apply_mistake_model, blind_spot_probability, BlindSpots};
 pub use score::{eval_material, is_mate_score, mate_in, mated_in, piece_value, score_to_mate_moves, MATE_SCORE};
 pub use search::{SearchInfo, SearchLimits, SearchResult, Searcher};
 pub use see::{is_hanging_piece, see, see_ge};
-pub use strength::{sample_candidate, score_root_candidates, search_with_strength, RootCandidate, StrengthKnobs};
+pub use strength::{
+    sample_candidate, score_root_candidates, search_with_strength,
+    search_with_strength_candidates, top_candidates, RootCandidate, StrengthKnobs,
+};
 pub use trace::{detect_threats, generate_trace, EvalDelta, ReasoningTrace, ThreatItem};
 pub use tt::{Bound, TTEntry, TTProbe, TranspositionTable};
 
