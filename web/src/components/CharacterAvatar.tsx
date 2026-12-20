@@ -127,7 +127,7 @@ export function CharacterAvatar({
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={`/avatars/${avatarKey}.webp`}
+          src={`/avatars/${avatarKey}.webp?v=2`}
           alt=""
           draggable={false}
           className="h-full w-full object-cover"
