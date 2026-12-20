@@ -239,8 +239,8 @@ export const PIECE_SETS: PieceSetMeta[] = [
 ];
 
 export const ANIM_DURATION_MS: Record<AnimMode, number> = {
-  normal: 340,
-  snappy: 165,
+  normal: 460,
+  snappy: 240,
   off: 0,
 };
 

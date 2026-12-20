@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, Square } from "chess.js";
 import { ChessPiece, PieceCode } from "./pieces";
 import { MOVE_BADGE_META, MoveBadge } from "./MoveBadge";
+import { FlightItem, MoveFlightOverlay } from "./MoveFlightOverlay";
 import {
   ANIM_DURATION_MS,
   AnimMode,
@@ -121,9 +122,7 @@ interface TrackedPiece {
   id: number;
   sq: string;
   code: PieceCode;
-  noGlide?: boolean;
-  flightKey?: number;
-  isKnightHop?: boolean;
+  inFlightKey?: number;
 }
 
 interface CaptureGhost {
@@ -145,6 +144,7 @@ interface BoardAnimState {
   orientation: "w" | "b";
   board: Map<string, PieceCode>;
   tracked: TrackedPiece[];
+  flights: FlightItem[];
   ghosts: CaptureGhost[];
   ripple: MoveRipple | null;
   nextId: number;
@@ -164,6 +164,7 @@ function createInitialBoardState(fen: string, orientation: "w" | "b"): BoardAnim
     orientation,
     board: initial,
     tracked,
+    flights: [],
     ghosts: [],
     ripple: null,
     nextId,
@@ -189,8 +190,8 @@ function reconcileBoardState(
         id: tp.id,
         sq: tp.sq,
         code: tp.code,
-        noGlide: true,
       })),
+      flights: [],
       ripple: null,
     };
   }
@@ -226,13 +227,14 @@ function reconcileBoardState(
   if (removed.length > 4 || addedSquares.length > 4) {
     const fresh: TrackedPiece[] = [];
     for (const [sq, code] of pieces.entries()) {
-      fresh.push({ id: nextId++, sq, code, noGlide: true });
+      fresh.push({ id: nextId++, sq, code });
     }
     return {
       fen,
       orientation,
       board: pieces,
       tracked: fresh,
+      flights: [],
       ghosts: [],
       ripple: null,
       nextId,
@@ -244,6 +246,7 @@ function reconcileBoardState(
   const usedRemoved = new Set<number>();
   const usedAdded = new Set<number>();
   const nextPieces: TrackedPiece[] = [...kept];
+  const pendingPairs: Array<{ rem: TrackedPiece; add: { sq: string; code: PieceCode }; wasDragged: boolean }> = [];
   let primaryMove: { from: string; to: string } | null = null;
 
   // Pass 1: match exact color + piece type (handles normal moves & BOTH king+rook on castling).
@@ -255,17 +258,8 @@ function reconcileBoardState(
       usedAdded.add(ai);
       const rem = removed[ri];
       const wasDragged = skipDragSquare === rem.sq;
-      const fly = !wasDragged && durationMs > 0;
-      const fKey = fly ? flightSeq++ : undefined;
       if (!primaryMove) primaryMove = { from: rem.sq, to: add.sq };
-      nextPieces.push({
-        id: rem.id,
-        sq: add.sq,
-        code: add.code,
-        noGlide: wasDragged,
-        flightKey: fKey,
-        isKnightHop: fly && add.code[1] === "n",
-      });
+      pendingPairs.push({ rem, add, wasDragged });
     }
   }
 
@@ -279,17 +273,8 @@ function reconcileBoardState(
       usedAdded.add(ai);
       const rem = removed[ri];
       const wasDragged = skipDragSquare === rem.sq;
-      const fly = !wasDragged && durationMs > 0;
-      const fKey = fly ? flightSeq++ : undefined;
       if (!primaryMove) primaryMove = { from: rem.sq, to: add.sq };
-      nextPieces.push({
-        id: rem.id,
-        sq: add.sq,
-        code: add.code,
-        noGlide: wasDragged,
-        flightKey: fKey,
-        isKnightHop: false,
-      });
+      pendingPairs.push({ rem, add, wasDragged });
     }
   }
 
@@ -297,27 +282,72 @@ function reconcileBoardState(
   for (let ai = 0; ai < addedSquares.length; ai++) {
     if (usedAdded.has(ai)) continue;
     const add = addedSquares[ai];
-    nextPieces.push({ id: nextId++, sq: add.sq, code: add.code, noGlide: true });
+    nextPieces.push({ id: nextId++, sq: add.sq, code: add.code });
   }
 
-  // Spawn brief fading capture ghosts for removed pieces (normal captures & en passant).
-  const newGhosts: CaptureGhost[] = [];
-  if (durationMs > 0) {
-    for (let ri = 0; ri < removed.length; ri++) {
-      if (usedRemoved.has(ri)) continue;
-      const rem = removed[ri];
-      newGhosts.push({ key: ghostId++, sq: rem.sq, code: rem.code });
+  // Collect captured pieces (normal captures & en passant) so the top-layer flight fades them on impact.
+  const capturedList: TrackedPiece[] = [];
+  for (let ri = 0; ri < removed.length; ri++) {
+    if (usedRemoved.has(ri)) continue;
+    capturedList.push(removed[ri]);
+  }
+
+  const newFlights: FlightItem[] = [];
+  const holdMs = durationMs >= 400 ? 240 : durationMs > 0 ? 140 : 0;
+
+  for (let pi = 0; pi < pendingPairs.length; pi++) {
+    const { rem, add, wasDragged } = pendingPairs[pi];
+    const fly = !wasDragged && durationMs > 0;
+    const isKnight = rem.code[1] === "n";
+    const flightDuration = fly ? (isKnight ? Math.round(durationMs * 1.22) : durationMs) : 0;
+    const cap = pi === 0 ? capturedList[0] : undefined;
+
+    if (fly) {
+      const fKey = flightSeq++;
+      newFlights.push({
+        key: fKey,
+        pieceId: rem.id,
+        code: rem.code,
+        from: rem.sq,
+        to: add.sq,
+        isKnight,
+        isCapture: Boolean(cap),
+        capturedSq: cap?.sq,
+        capturedCode: cap?.code,
+        durationMs: flightDuration,
+        holdMs,
+      });
+      nextPieces.push({
+        id: rem.id,
+        sq: add.sq,
+        code: add.code,
+        inFlightKey: fKey,
+      });
+    } else {
+      nextPieces.push({
+        id: rem.id,
+        sq: add.sq,
+        code: add.code,
+      });
     }
   }
 
-  const isMajorCapture = newGhosts.some((g) => g.code[1] === "q" || g.code[1] === "r");
+  // Fallback ghost if drag-capture happened without a flight.
+  const newGhosts: CaptureGhost[] = [];
+  if (durationMs > 0 && newFlights.length === 0) {
+    for (const cap of capturedList) {
+      newGhosts.push({ key: ghostId++, sq: cap.sq, code: cap.code });
+    }
+  }
+
+  const isMajorCapture = capturedList.some((g) => g.code[1] === "q" || g.code[1] === "r");
   const ripple: MoveRipple | null =
     durationMs > 0 && primaryMove
       ? {
           key: flightSeq++,
           from: primaryMove.from,
           to: primaryMove.to,
-          isCapture: newGhosts.length > 0,
+          isCapture: capturedList.length > 0,
           isMajorCapture,
         }
       : null;
@@ -327,6 +357,7 @@ function reconcileBoardState(
     orientation,
     board: pieces,
     tracked: nextPieces,
+    flights: newFlights,
     ghosts: newGhosts.length > 0 ? [...prev.ghosts, ...newGhosts] : prev.ghosts,
     ripple,
     nextId,
@@ -463,7 +494,46 @@ export function ChessBoard({
     }
   }
 
-  const { tracked, ghosts, ripple } = animState;
+  const { tracked, flights, ghosts, ripple } = animState;
+
+  const handleFlightLanded = useCallback((flightKey: number) => {
+    setAnimState((prev) => ({
+      ...prev,
+      tracked: prev.tracked.map((tp) =>
+        tp.inFlightKey === flightKey ? { id: tp.id, sq: tp.sq, code: tp.code } : tp
+      ),
+    }));
+  }, []);
+
+  const handleFlightDone = useCallback((flightKey: number) => {
+    setAnimState((prev) => ({
+      ...prev,
+      flights: prev.flights.filter((f) => f.key !== flightKey),
+    }));
+  }, []);
+
+  const renderPieceGlyph = useCallback(
+    (code: PieceCode, sizeClass: string) => {
+      if (blindfoldMode === "full") {
+        return null;
+      }
+      if (blindfoldMode === "discs") {
+        const isWhite = code[0] === "w";
+        return (
+          <span
+            aria-hidden="true"
+            className={`block rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.34)] ring-2 ${
+              isWhite
+                ? "bg-gradient-to-br from-[#fcfaf4] to-[#cfc4ac] ring-[#1e293b]/70"
+                : "bg-gradient-to-br from-[#3b4a5e] to-[#0f172a] ring-white/45"
+            } ${sizeClass === "h-[92%] w-[92%]" ? "h-[64%] w-[64%]" : "h-[60%] w-[60%]"}`}
+          />
+        );
+      }
+      return <ChessPiece code={code} pieceSet={pieceSet} className={sizeClass} />;
+    },
+    [blindfoldMode, pieceSet]
+  );
 
   // Expire capture ghost overlays and move ripples after their animation finishes.
   useEffect(() => {
@@ -678,26 +748,6 @@ export function ChessBoard({
     ...(hintArrow ? [hintArrow] : []),
   ];
 
-  const renderPieceGlyph = (code: PieceCode, sizeClass: string) => {
-    if (blindfoldMode === "full") {
-      return null;
-    }
-    if (blindfoldMode === "discs") {
-      const isWhite = code[0] === "w";
-      return (
-        <span
-          aria-hidden="true"
-          className={`block rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.34)] ring-2 ${
-            isWhite
-              ? "bg-gradient-to-br from-[#fcfaf4] to-[#cfc4ac] ring-[#1e293b]/70"
-              : "bg-gradient-to-br from-[#3b4a5e] to-[#0f172a] ring-white/45"
-          } ${sizeClass === "h-[92%] w-[92%]" ? "h-[64%] w-[64%]" : "h-[60%] w-[60%]"}`}
-        />
-      );
-    }
-    return <ChessPiece code={code} pieceSet={pieceSet} className={sizeClass} />;
-  };
-
   const finishOverlayClass =
     boardFinish === "clean" ? "" : `board-finish-${boardFinish}`;
 
@@ -711,8 +761,10 @@ export function ChessBoard({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={() => setHoverSq(null)}
-      className="relative aspect-square w-full select-none overflow-hidden rounded-xl shadow-[0_14px_40px_-14px_rgba(0,0,0,0.45)] touch-none ring-1 ring-black/15 dark:ring-white/10"
+      className="relative aspect-square w-full select-none rounded-xl shadow-[0_14px_40px_-14px_rgba(0,0,0,0.45)] touch-none ring-1 ring-black/15 dark:ring-white/10"
     >
+      {/* Clipped inner board plane (squares, finish, resting pieces, arrows, badges) */}
+      <div className="relative h-full w-full overflow-hidden rounded-xl">
       {/* Layer 1: Static Board Squares & Highlights */}
       <div className="grid h-full w-full grid-cols-8 grid-rows-8">
         {Array.from({ length: 64 }).map((_, idx) => {
@@ -895,48 +947,30 @@ export function ChessBoard({
         );
       })()}
 
-      {/* Layer 3: GPU-Composited Gliding Piece Layer with Lift / Knight-Hop Arc */}
-      <div
-        className="pointer-events-none absolute inset-0 z-20"
-        style={{ "--piece-anim-ms": `${durationMs}ms` } as React.CSSProperties}
-      >
+      {/* Layer 3: Resting Piece Layer (pieces currently flying above render hidden until exact landing) */}
+      <div className="pointer-events-none absolute inset-0 z-20">
         {tracked.map((tp) => {
           const { col, row } = sqToCoords(tp.sq, orientation);
           const isBeingDragged = effectiveDragState?.from === tp.sq;
-          const isMovingPiece = Boolean(tp.flightKey) || (lastMove && lastMove.to === tp.sq);
-          const ms = tp.noGlide ? 0 : durationMs;
-          const liftClass =
-            tp.flightKey && durationMs > 0
-              ? tp.isKnightHop
-                ? tp.flightKey % 2 === 0
-                  ? "anim-knight-hop-a"
-                  : "anim-knight-hop-b"
-                : tp.flightKey % 2 === 0
-                ? "anim-piece-lift-a"
-                : "anim-piece-lift-b"
-              : "";
+          const isHiddenWhileFlying = Boolean(tp.inFlightKey);
+          const isMovingPiece = lastMove && lastMove.to === tp.sq;
 
           return (
             <div
               key={tp.id}
-              className="piece-glide absolute left-0 top-0 flex h-[12.5%] w-[12.5%] items-center justify-center"
+              className="absolute left-0 top-0 flex h-[12.5%] w-[12.5%] items-center justify-center"
               style={{
                 transform: `translate3d(${col * 100}%, ${row * 100}%, 0)`,
-                transition: ms > 0 ? `transform ${ms}ms cubic-bezier(0.22, 1, 0.36, 1)` : "none",
-                opacity: isBeingDragged ? 0 : 1,
+                opacity: isBeingDragged || isHiddenWhileFlying ? 0 : 1,
                 zIndex: isMovingPiece ? 28 : 20,
               }}
             >
-              <div
-                className={`flex h-full w-full items-center justify-center ${liftClass}`}
-              >
-                {renderPieceGlyph(
-                  tp.code,
-                  effectiveCoordMode === "inside"
-                    ? "h-[84%] w-[84%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
-                    : "h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
-                )}
-              </div>
+              {renderPieceGlyph(
+                tp.code,
+                effectiveCoordMode === "inside"
+                  ? "h-[84%] w-[84%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
+                  : "h-[88%] w-[88%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.22)]"
+              )}
             </div>
           );
         })}
@@ -1065,6 +1099,16 @@ export function ChessBoard({
           </div>
         </div>
       )}
+      </div>
+
+      {/* Unclipped Top-Most Guided Path & Piece Flight Layer (ABOVE ALL board sections!) */}
+      <MoveFlightOverlay
+        flights={flights}
+        orientation={orientation}
+        renderPieceGlyph={renderPieceGlyph}
+        onFlightLanded={handleFlightLanded}
+        onFlightDone={handleFlightDone}
+      />
     </div>
   );
 

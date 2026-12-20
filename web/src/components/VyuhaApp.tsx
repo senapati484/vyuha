@@ -811,8 +811,8 @@ export function VyuhaApp() {
         lastPlayerMoveAtRef.current = performance.now();
       }
 
-      // Align sound cue with landing beat of piece glide (normal 340ms, snappy 165ms, off 0ms).
-      const soundDelay = animModeRef.current === "normal" ? 255 : animModeRef.current === "snappy" ? 120 : 0;
+      // Align sound cue with placement/touchdown beat of guided flight (normal 460ms, snappy 240ms, off 0ms).
+      const soundDelay = animModeRef.current === "normal" ? 410 : animModeRef.current === "snappy" ? 210 : 0;
       const emitSound = (kind: Parameters<typeof playSound>[0]) => {
         if (soundDelay === 0) playSound(kind, soundRef.current);
         else setTimeout(() => playSound(kind, soundRef.current), soundDelay);
@@ -903,7 +903,7 @@ export function VyuhaApp() {
         const queued = premoveRef.current;
         if (queued && !c.isGameOver()) {
           if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
-          const pmWait = animModeRef.current === "normal" ? 350 : animModeRef.current === "snappy" ? 175 : 0;
+          const pmWait = animModeRef.current === "normal" ? 560 : animModeRef.current === "snappy" ? 300 : 0;
           premoveTimerRef.current = window.setTimeout(() => {
             premoveTimerRef.current = null;
             setPremove(null);
@@ -1584,7 +1584,7 @@ export function VyuhaApp() {
         const queued = premoveRef.current;
         if (queued && game.status === "active" && game.turn === myColor && myUid) {
           if (premoveTimerRef.current !== null) window.clearTimeout(premoveTimerRef.current);
-          const pmWait = animModeRef.current === "normal" ? 350 : animModeRef.current === "snappy" ? 175 : 0;
+          const pmWait = animModeRef.current === "normal" ? 560 : animModeRef.current === "snappy" ? 300 : 0;
           premoveTimerRef.current = window.setTimeout(() => {
             premoveTimerRef.current = null;
             setPremove(null);
@@ -2741,7 +2741,7 @@ export function VyuhaApp() {
           <section className="flex flex-col gap-2.5">
             {renderStrip(topColor, topIsBot)}
 
-            <div className="relative flex gap-2">
+            <div className="relative z-20 flex gap-2">
               <EvalBar
                 whiteCp={isOnlineFairPlayLock ? 0 : evalBarData.whiteCp}
                 mateWhite={isOnlineFairPlayLock ? null : evalBarData.mateWhite}
