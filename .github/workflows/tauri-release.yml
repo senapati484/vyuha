@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - ".github/FUNDING.yml"
+      - "LICENSE"
+      - "distribution/**"
     tags:
       - "v*"
   workflow_dispatch:
@@ -51,6 +56,8 @@ jobs:
 
   ios:
     name: iOS
+    # Stagger after macOS desktop builds so free-tier macOS runners never hit the 15m queue timeout.
+    needs: [macos]
     uses: ./.github/workflows/build-ios.yml
     secrets: inherit
 
