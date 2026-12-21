@@ -165,6 +165,7 @@ impl VyuhaEngine {
     }
 
     /// Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
+    #[allow(clippy::too_many_arguments)]
     pub fn search_limited(
         &mut self,
         max_depth: u8,

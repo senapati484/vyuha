@@ -353,8 +353,11 @@ export function ChooseCoachModal({
                   className="max-w-[185px] rounded-md border border-[var(--border-hairline)] bg-[var(--surface-panel)] px-2 py-1 text-[10.5px] font-medium"
                 >
                   <option value="">Best natural voice (Auto)</option>
-                  {systemVoices.map((v) => (
-                    <option key={v.name} value={v.name}>
+                  {systemVoices.map((v, idx) => (
+                    <option
+                      key={`${v.voiceURI || v.name}-${v.lang}-${idx}`}
+                      value={v.name}
+                    >
                       {v.name} ({v.lang})
                     </option>
                   ))}
@@ -370,7 +373,7 @@ export function ChooseCoachModal({
             onSelect(previewCoach);
             onClose();
           }}
-          className="btn-tactile mt-4 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.75)] hover:bg-emerald-500"
+          className="btn-tactile mt-4 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
         >
           Choose {previewCoach.name} · {previewCoach.title}
         </button>

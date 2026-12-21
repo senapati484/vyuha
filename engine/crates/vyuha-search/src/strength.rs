@@ -92,7 +92,7 @@ impl SeededRng {
     fn next_normal(&mut self, sigma: f64) -> f64 {
         let sum = self.next_f64() + self.next_f64() + self.next_f64() + self.next_f64()
             + self.next_f64() + self.next_f64() - 3.0;
-        sum * sigma * 1.41421356237
+        sum * sigma * std::f64::consts::SQRT_2
     }
 }
 
@@ -116,7 +116,7 @@ pub fn score_root_candidates(
     for &mv in moves.as_slice() {
         board.make_move(mv);
         let limits = SearchLimits {
-            max_depth: Some(child_depth.max(0)),
+            max_depth: Some(child_depth),
             max_nodes: if max_nodes_per_move > 0 { Some(max_nodes_per_move) } else { None },
             ..SearchLimits::default()
         };
@@ -131,7 +131,7 @@ pub fn score_root_candidates(
         out.push(RootCandidate { mv, score });
     }
 
-    out.sort_by(|a, b| b.score.cmp(&a.score));
+    out.sort_by_key(|c| std::cmp::Reverse(c.score));
     (out, total_nodes)
 }
 

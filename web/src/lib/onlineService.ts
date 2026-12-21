@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
   User,
   onAuthStateChanged,
+  onIdTokenChanged,
   signInWithCredential,
   signInWithPopup,
   signOut,
@@ -25,12 +26,20 @@ import {
   set,
   update,
 } from "firebase/database";
-import { firebasePublicConfig, getFirebaseClient } from "./firebase";
+import {
+  CACHED_PROFILE_STORAGE_KEY,
+  clearNativeAuth,
+  firebasePublicConfig,
+  getFirebaseClient,
+  hydrateNativeAuthStorage,
+  mirrorAuthToNative,
+} from "./firebase";
 import {
   cancelLoopbackAuth,
   isAndroidWebView,
   isTauri,
   openExternalUrl,
+  saveNativeSession,
   startLoopbackAuth,
   waitForDeepLinkAuth,
   waitForLoopbackAuth,
@@ -71,6 +80,46 @@ function generateInviteCode(): string {
   return code;
 }
 
+export function cacheUserProfile(profile: UserProfile): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = JSON.stringify(profile);
+    window.localStorage.setItem(CACHED_PROFILE_STORAGE_KEY, raw);
+    void saveNativeSession(CACHED_PROFILE_STORAGE_KEY, raw);
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function loadCachedUserProfile(uid?: string): UserProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CACHED_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (!parsed || typeof parsed.uid !== "string") return null;
+    if (uid && parsed.uid !== uid) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function fallbackProfileFromAuthUser(user: User): UserProfile {
+  const displayName = user.displayName?.trim() || "Vyuha Player";
+  const now = Date.now();
+  return {
+    uid: user.uid,
+    displayName,
+    handle: sanitizeHandle(displayName, user.uid),
+    photoURL: user.photoURL ?? null,
+    createdAt: now,
+    lastSeen: now,
+    ratings: { bullet: 1200, blitz: 1200, rapid: 1200 },
+    stats: { wins: 0, losses: 0, draws: 0, botWins: 0, streak: 0 },
+  };
+}
+
 export async function signInWithGoogle(): Promise<UserProfile> {
   const fb = getFirebaseClient();
   if (!fb) throw new Error("Firebase is not configured yet.");
@@ -109,17 +158,21 @@ export async function signInWithGoogle(): Promise<UserProfile> {
 
     const credential = GoogleAuthProvider.credential(tokens.idToken, tokens.accessToken);
     const cred = await signInWithCredential(fb.auth, credential);
-    return ensureUserProfile(cred.user);
+    await mirrorAuthToNative(cred.user);
+    const profile = await ensureUserProfile(cred.user);
+    cacheUserProfile(profile);
+    return profile;
   }
 
   const cred = await signInWithPopup(fb.auth, fb.googleProvider);
-  return ensureUserProfile(cred.user);
+  const profile = await ensureUserProfile(cred.user);
+  cacheUserProfile(profile);
+  return profile;
 }
 
 export async function signOutUser(uid?: string): Promise<void> {
   const fb = getFirebaseClient();
-  if (!fb) return;
-  if (uid) {
+  if (fb && uid) {
     try {
       await update(ref(fb.db, `presence/${uid}`), {
         online: false,
@@ -130,16 +183,42 @@ export async function signOutUser(uid?: string): Promise<void> {
       // Ignore presence cleanup errors on sign out.
     }
   }
-  await signOut(fb.auth);
+  await clearNativeAuth();
+  if (fb) {
+    await signOut(fb.auth);
+  }
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
-  const fb = getFirebaseClient();
-  if (!fb) {
-    cb(null);
-    return () => {};
-  }
-  return onAuthStateChanged(fb.auth, cb);
+  let cancelled = false;
+  let unsubAuth: (() => void) | null = null;
+  let unsubToken: (() => void) | null = null;
+
+  void hydrateNativeAuthStorage().then(() => {
+    if (cancelled) return;
+    const fb = getFirebaseClient();
+    if (!fb) {
+      cb(null);
+      return;
+    }
+    unsubAuth = onAuthStateChanged(fb.auth, (user) => {
+      if (user) {
+        void mirrorAuthToNative(user);
+      }
+      cb(user);
+    });
+    unsubToken = onIdTokenChanged(fb.auth, (user) => {
+      if (user) {
+        void mirrorAuthToNative(user);
+      }
+    });
+  });
+
+  return () => {
+    cancelled = true;
+    unsubAuth?.();
+    unsubToken?.();
+  };
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {

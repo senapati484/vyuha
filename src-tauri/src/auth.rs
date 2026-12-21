@@ -205,6 +205,83 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+#[derive(Debug, Serialize, serde::Deserialize)]
+pub struct SavedSessionEntry {
+    pub key: String,
+    pub value: String,
+}
+
+fn is_allowed_session_key(key: &str) -> bool {
+    key.starts_with("firebase:authUser:") || key == "vyuha_cached_profile_v1"
+}
+
+fn session_file_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to locate app data dir: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
+    Ok(dir.join("auth-session.json"))
+}
+
+fn write_session_map(
+    path: &std::path::Path,
+    map: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    let data = serde_json::to_vec(map).map_err(|e| format!("Failed to serialize session: {e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, &data).map_err(|e| format!("Failed to write session file: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("Failed to persist session file: {e}"))?;
+    Ok(())
+}
+
+fn read_session_map(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return std::collections::BTreeMap::new();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn auth_save_session(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    if !is_allowed_session_key(&key) {
+        return Err("Unsupported session key.".to_string());
+    }
+    if value.len() > 64 * 1024 {
+        return Err("Session value exceeds size limit.".to_string());
+    }
+    let path = session_file_path(&app)?;
+    let mut map = read_session_map(&path);
+    map.insert(key, value);
+    write_session_map(&path, &map)
+}
+
+#[tauri::command]
+pub fn auth_load_session(app: AppHandle) -> Result<Vec<SavedSessionEntry>, String> {
+    let path = session_file_path(&app)?;
+    let map = read_session_map(&path);
+    Ok(map
+        .into_iter()
+        .filter(|(k, _)| is_allowed_session_key(k))
+        .map(|(key, value)| SavedSessionEntry { key, value })
+        .collect())
+}
+
+#[tauri::command]
+pub fn auth_clear_session(app: AppHandle) -> Result<(), String> {
+    let path = session_file_path(&app)?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| format!("Failed to clear session file: {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn auth_start_loopback(
     state: State<'_, AuthState>,

@@ -16,7 +16,15 @@ export type BoardThemeId =
   | "emerald"
   | "mahogany"
   | "indigo"
-  | "charcoal";
+  | "charcoal"
+  | "icy_sea"
+  | "sage"
+  | "honey_maple"
+  | "rosewood"
+  | "onyx_marble"
+  | "gallery"
+  | "matte_night"
+  | "editorial";
 
 export type BoardFinish =
   | "clean"
@@ -26,19 +34,31 @@ export type BoardFinish =
   | "linen"
   | "carbon"
   | "stone"
-  | "parchment";
+  | "parchment"
+  | "brass"
+  | "leather"
+  | "blueprint"
+  | "ceramic"
+  | "bamboo"
+  | "engraving";
 
 export type PieceSetId =
   | "chaturanga"
   | "ivory"
   | "gilded"
   | "chessnut"
+  | "sahne"
   | "meridian"
+  | "newspaper"
   | "fantasy"
   | "spatial"
   | "celtic"
   | "livius"
-  | "rhosgfx";
+  | "rhosgfx"
+  | "skulls"
+  | "eyes"
+  | "prmi"
+  | "freak";
 
 export type CoordMode = "inside" | "outside" | "off";
 export type AnimMode = "normal" | "snappy" | "off";
@@ -199,6 +219,78 @@ export const BOARD_THEMES: Record<BoardThemeId, BoardTheme> = {
     lastDark: "#7b8058",
     select: "rgba(16, 185, 129, 0.4)",
   },
+  icy_sea: {
+    id: "icy_sea",
+    label: "Icy Sea",
+    light: "#e3e3e3",
+    dark: "#68879b",
+    lastLight: "#c8e0ec",
+    lastDark: "#5d99ad",
+    select: "rgba(56, 189, 248, 0.4)",
+  },
+  sage: {
+    id: "sage",
+    label: "Sage",
+    light: "#eeeed2",
+    dark: "#769656",
+    lastLight: "#f6f669",
+    lastDark: "#baca2b",
+    select: "rgba(250, 204, 21, 0.42)",
+  },
+  honey_maple: {
+    id: "honey_maple",
+    label: "Maple",
+    light: "#f0d9b5",
+    dark: "#b58863",
+    lastLight: "#cdd26a",
+    lastDark: "#aaa23a",
+    select: "rgba(245, 158, 11, 0.38)",
+  },
+  rosewood: {
+    id: "rosewood",
+    label: "Rosewood",
+    light: "#edd4c2",
+    dark: "#7c3f3d",
+    lastLight: "#e8c47a",
+    lastDark: "#a66c44",
+    select: "rgba(244, 63, 94, 0.36)",
+  },
+  onyx_marble: {
+    id: "onyx_marble",
+    label: "Onyx",
+    light: "#d0e1d4",
+    dark: "#385e4c",
+    lastLight: "#cfe088",
+    lastDark: "#5b8e56",
+    select: "rgba(16, 185, 129, 0.42)",
+  },
+  gallery: {
+    id: "gallery",
+    label: "Gallery",
+    light: "#f2f2f2",
+    dark: "#262626",
+    lastLight: "#d8df92",
+    lastDark: "#6a7b4c",
+    select: "rgba(16, 185, 129, 0.4)",
+  },
+  matte_night: {
+    id: "matte_night",
+    label: "Matte",
+    light: "#949494",
+    dark: "#2b2b2b",
+    lastLight: "#a7b46a",
+    lastDark: "#596a38",
+    select: "rgba(16, 185, 129, 0.42)",
+  },
+  editorial: {
+    id: "editorial",
+    label: "Editorial",
+    light: "#f4f1e8",
+    dark: "#c7c0b0",
+    lastLight: "#e8d78e",
+    lastDark: "#beb06d",
+    select: "rgba(217, 119, 6, 0.34)",
+  },
 };
 
 export interface BoardFinishMeta {
@@ -216,6 +308,12 @@ export const BOARD_FINISHES: BoardFinishMeta[] = [
   { id: "carbon", label: "Carbon", tagline: "Twill weave" },
   { id: "stone", label: "Granite", tagline: "Speckled rock" },
   { id: "parchment", label: "Parchment", tagline: "Inked paper" },
+  { id: "brass", label: "Brass", tagline: "Brushed metal" },
+  { id: "leather", label: "Leather", tagline: "Pebbled club" },
+  { id: "blueprint", label: "Blueprint", tagline: "Study grid" },
+  { id: "ceramic", label: "Ceramic", tagline: "Matte tile" },
+  { id: "bamboo", label: "Bamboo", tagline: "Tatami stripe" },
+  { id: "engraving", label: "Engraved", tagline: "Crosshatch" },
 ];
 
 export interface PieceSetMeta {
@@ -230,12 +328,18 @@ export const PIECE_SETS: PieceSetMeta[] = [
   { id: "ivory", label: "Studio", tagline: "Crisp flat vector original", license: "MIT" },
   { id: "gilded", label: "Bronze", tagline: "Warm metallic sheen original", license: "MIT" },
   { id: "chessnut", label: "Chessnut", tagline: "Balanced tournament classic", license: "Apache 2.0" },
+  { id: "sahne", label: "Sahne", tagline: "Soft curved modern Staunton", license: "MIT-0" },
   { id: "meridian", label: "Meridian 1952", tagline: "Shaded vintage print style", license: "CC0" },
+  { id: "newspaper", label: "Newspaper", tagline: "Flat 1952 diagram print", license: "CC0" },
   { id: "fantasy", label: "Fantasy", tagline: "Expressive sculpted vector", license: "MIT" },
   { id: "spatial", label: "Spatial", tagline: "Bold 3D-shaded modern", license: "MIT" },
   { id: "celtic", label: "Celtic", tagline: "Ornate heirloom silhouette", license: "MIT" },
   { id: "livius", label: "Livius", tagline: "Clean minimalist sculpted", license: "CC0" },
   { id: "rhosgfx", label: "Rhos", tagline: "Crisp outlined graphic vector", license: "CC0" },
+  { id: "skulls", label: "Skulls", tagline: "Gothic carved-bone novelty", license: "MIT" },
+  { id: "eyes", label: "Eyes", tagline: "Surreal illustrated novelty", license: "MIT" },
+  { id: "prmi", label: "Prmi", tagline: "Playful stylized vector", license: "MIT" },
+  { id: "freak", label: "Freak", tagline: "Bold cartoon novelty set", license: "MIT" },
 ];
 
 export const ANIM_DURATION_MS: Record<AnimMode, number> = {
@@ -285,12 +389,18 @@ const VALID_PIECE_SETS = new Set<PieceSetId>([
   "ivory",
   "gilded",
   "chessnut",
+  "sahne",
   "meridian",
+  "newspaper",
   "fantasy",
   "spatial",
   "celtic",
   "livius",
   "rhosgfx",
+  "skulls",
+  "eyes",
+  "prmi",
+  "freak",
 ]);
 
 const VALID_FINISHES = new Set<BoardFinish>([
@@ -302,6 +412,12 @@ const VALID_FINISHES = new Set<BoardFinish>([
   "carbon",
   "stone",
   "parchment",
+  "brass",
+  "leather",
+  "blueprint",
+  "ceramic",
+  "bamboo",
+  "engraving",
 ]);
 const VALID_BLINDFOLD = new Set<BlindfoldMode>(["off", "discs", "full"]);
 

@@ -84,7 +84,7 @@ pub fn pack_bullet_record(board: &Board, score_cp: i16, result_stm: u8) -> [u8; 
             break;
         }
         let byte_idx = pc_idx / 2;
-        if pc_idx % 2 == 0 {
+        if pc_idx.is_multiple_of(2) {
             pcs[byte_idx] |= code & 0x0F;
         } else {
             pcs[byte_idx] |= (code & 0x0F) << 4;

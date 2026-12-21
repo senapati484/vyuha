@@ -7,7 +7,7 @@ authors.workspace = true
 description = "Evaluation (tapered HCE + NNUE), alpha-beta/PVS search, strength knobs, mistake model, and reasoning trace for Vyuha."
 
 [features]
-default = []
+default = ["nnue"]
 nnue = []
 
 [dependencies]

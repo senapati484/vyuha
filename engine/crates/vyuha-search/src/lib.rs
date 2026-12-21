@@ -23,7 +23,7 @@ pub use strength::{
     search_with_strength_candidates, top_candidates, RootCandidate, StrengthKnobs,
 };
 pub use trace::{detect_threats, generate_trace, EvalDelta, ReasoningTrace, ThreatItem};
-pub use tt::{Bound, TTEntry, TTProbe, TranspositionTable};
+pub use tt::{Bound, TTProbe, TranspositionTable};
 
 /// Crate identity retained from workspace scaffold.
 pub const CRATE_NAME: &str = "vyuha-search";

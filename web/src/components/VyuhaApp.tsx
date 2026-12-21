@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { EngineClient, createEngineClient } from "@/engine/client";
+import { isMacTauri, syncAppTheme } from "@/lib/platform";
 import { Arrow, ChessBoard, Premove } from "./ChessBoard";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { ChooseCoachModal } from "./ChooseCoachModal";
@@ -133,11 +134,14 @@ import {
 import { deleteGame, listGames, saveGame } from "@/lib/storage";
 import {
   acceptOnlineDraw,
+  cacheUserProfile,
   claimOnlineTimeout,
   declineOnlineDraw,
   ensureUserProfile,
+  fallbackProfileFromAuthUser,
   joinInviteByCode,
   listCloudGames,
+  loadCachedUserProfile,
   offerOnlineDraw,
   requestOrAcceptRematch,
   resignOnlineGame,
@@ -300,6 +304,16 @@ export function VyuhaApp() {
     getPreferencesSnapshot,
     getServerPreferencesSnapshot
   );
+  const macDesktop = useSyncExternalStore(
+    () => () => {},
+    isMacTauri,
+    () => false
+  );
+
+  // Sync theme with <html>, <body>, <meta name="theme-color">, and native Tauri window chrome.
+  useEffect(() => {
+    syncAppTheme(prefs.dark);
+  }, [prefs.dark]);
   const [showCustomize, setShowCustomize] = useState(false);
   const [mainView, setMainView] = useState<"board" | "profile">("board");
   const [viewedProfile, setViewedProfile] = useState<UserProfile | null>(null);
@@ -1395,14 +1409,22 @@ export function VyuhaApp() {
         setAuthLoading(false);
         return;
       }
+      // Show cached profile immediately so signed-in sessions never flash to guest_player
+      // or disappear if offline during cold launch.
+      const cached = loadCachedUserProfile(user.uid);
+      setProfile(cached ?? fallbackProfileFromAuthUser(user));
       setAuthLoading(true);
       void ensureUserProfile(user)
         .then((p) => {
           if (mySeq !== authSeq) return;
+          cacheUserProfile(p);
           setProfile(p);
           setAuthLoading(false);
           unsubProfile = subscribeUserProfile(user.uid, (next) => {
-            if (mySeq === authSeq && next) setProfile(next);
+            if (mySeq === authSeq && next) {
+              cacheUserProfile(next);
+              setProfile(next);
+            }
           });
           unsubOffset = subscribeServerTimeOffset(setServerOffsetMs);
           unsubCount = subscribeOnlineCount(setOnlineCount);
@@ -2633,6 +2655,7 @@ export function VyuhaApp() {
           engineError={engineError}
           zenMode={zenMode}
           dark={prefs.dark}
+          macInset={macDesktop}
           profile={profile}
           onlineCount={onlineCount}
           activeView={mainView}
@@ -2712,9 +2735,22 @@ export function VyuhaApp() {
         />
 
         {/* Right Workspace Column */}
-        <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-6">
+        <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-4">
+          {/* Seamless macOS Overlay Titlebar Drag Strip (matches active theme) */}
+          {macDesktop && (
+            <div
+              data-tauri-drag-region
+              aria-hidden="true"
+              className="sticky top-0 z-30 hidden h-7 w-full shrink-0 select-none bg-[var(--surface-canvas)]/92 backdrop-blur-md transition-colors duration-200 lg:block"
+            />
+          )}
           {/* Mobile / Tablet Slim Header */}
-          <header className="sticky top-0 z-40 select-none border-b border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 pt-[env(safe-area-inset-top)] backdrop-blur-md lg:hidden">
+          <header
+            data-tauri-drag-region={macDesktop ? "" : undefined}
+            className={`sticky top-0 z-40 select-none border-b border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 pt-[env(safe-area-inset-top)] backdrop-blur-md lg:hidden ${
+              macDesktop ? "pl-[72px]" : ""
+            }`}
+          >
             <div className="mx-auto flex h-14 items-center justify-between gap-2 px-3">
               <button
                 type="button"
@@ -2859,8 +2895,12 @@ export function VyuhaApp() {
             />
           ) : (
           <main
-            className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-4 px-3 py-3 sm:px-5 lg:items-stretch lg:justify-center lg:gap-6 lg:py-5 ${
-              zenMode ? "lg:grid-cols-[minmax(0,720px)]" : "lg:grid-cols-[minmax(0,636px)_380px]"
+            className={`mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-start gap-4 px-3 py-3 sm:px-5 lg:items-stretch lg:justify-center lg:gap-6 ${
+              macDesktop ? "lg:py-2.5" : "lg:py-4"
+            } ${
+              zenMode
+                ? "lg:grid-cols-[minmax(0,min(720px,calc(100dvh-208px)))]"
+                : "lg:grid-cols-[minmax(0,min(636px,calc(100dvh-216px)))_380px]"
             }`}
           >
           {/* Hero Board Stage */}
@@ -2878,13 +2918,19 @@ export function VyuhaApp() {
                 className={`relative flex-1 rounded-2xl p-1.5 transition-colors ${
                   prefs.boardFinish === "wood"
                     ? "bg-[#6b442a] shadow-[0_24px_54px_-20px_rgba(32,16,6,0.68)] ring-1 ring-amber-200/25"
-                    : prefs.boardFinish === "marble" || prefs.boardFinish === "stone"
+                    : prefs.boardFinish === "marble" || prefs.boardFinish === "stone" || prefs.boardFinish === "ceramic"
                     ? "bg-[#cbd5e1] shadow-[0_24px_54px_-20px_rgba(15,23,42,0.52)] ring-1 ring-white/40 dark:bg-[#1f2937] dark:ring-white/15"
                     : prefs.boardFinish === "glass"
-                    ? "bg-white/25 shadow-[0_24px_60px_-20px_rgba(16,185,129,0.22)] ring-1 ring-white/40 backdrop-blur-md dark:bg-white/[0.07] dark:ring-white/25"
-                    : prefs.boardFinish === "carbon"
+                    ? "bg-white/25 shadow-[0_24px_60px_-20px_rgba(15,23,42,0.42)] ring-1 ring-white/40 backdrop-blur-md dark:bg-white/[0.07] dark:ring-white/25"
+                    : prefs.boardFinish === "carbon" || prefs.boardFinish === "blueprint"
                     ? "bg-[#1a1f28] shadow-[0_24px_56px_-18px_rgba(0,0,0,0.75)] ring-1 ring-white/15"
-                    : prefs.boardFinish === "parchment"
+                    : prefs.boardFinish === "brass"
+                    ? "bg-[#7a6134] shadow-[0_24px_54px_-20px_rgba(52,38,14,0.62)] ring-1 ring-amber-200/35"
+                    : prefs.boardFinish === "leather"
+                    ? "bg-[#4d3528] shadow-[0_24px_54px_-20px_rgba(24,14,8,0.68)] ring-1 ring-amber-100/20"
+                    : prefs.boardFinish === "bamboo"
+                    ? "bg-[#9e8456] shadow-[0_22px_50px_-22px_rgba(52,38,14,0.52)] ring-1 ring-amber-100/25"
+                    : prefs.boardFinish === "parchment" || prefs.boardFinish === "engraving"
                     ? "bg-[#8a5d3b] shadow-[0_24px_54px_-20px_rgba(68,38,14,0.55)] ring-1 ring-amber-100/25"
                     : prefs.boardFinish === "linen"
                     ? "bg-[#d4cbb8] shadow-[0_22px_50px_-22px_rgba(0,0,0,0.4)] ring-1 ring-black/15 dark:bg-[#1b2230] dark:ring-white/10"
@@ -3434,15 +3480,15 @@ export function VyuhaApp() {
               </div>
             )}
 
-            {/* Sliding Tab Switcher */}
+            {/* Hairline Tab Switcher — sharp 2px jade underline (scorebook ledger) */}
             <div
               role="tablist"
               aria-label="Analysis panel"
-              className="relative grid grid-cols-3 rounded-xl bg-[var(--surface-subtle)] p-1 text-xs font-semibold"
+              className="relative grid grid-cols-3 border-b border-[var(--border-hairline)] text-xs font-semibold"
             >
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(33.333%-2.67px)] rounded-lg bg-[var(--surface-elevated)] shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+                className="pointer-events-none absolute -bottom-px left-0 h-[2px] w-1/3 bg-emerald-600 dark:bg-emerald-500"
                 style={{
                   transform: `translate3d(${activeTabIdx * 100}%, 0, 0)`,
                   transition: "transform 190ms cubic-bezier(0.22, 1, 0.36, 1)",
@@ -3455,7 +3501,7 @@ export function VyuhaApp() {
                   role="tab"
                   aria-selected={activeTab === t.id}
                   onClick={() => selectTab(t.id)}
-                  className={`relative z-10 flex items-center justify-center gap-1 rounded-lg py-1.5 transition-colors ${
+                  className={`relative z-10 flex items-center justify-center gap-1.5 py-2 transition-colors ${
                     activeTab === t.id
                       ? "text-slate-900 dark:text-white"
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
@@ -3474,19 +3520,21 @@ export function VyuhaApp() {
               {activeTab === "moves" && (
                 <div className="anim-panel-reveal flex flex-1 flex-col overflow-hidden">
                   {opening && (
-                    <div className="mb-2 flex items-center justify-between rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                    <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-1 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                       <span className="truncate">{opening.name}</span>
-                      <span className="ml-2 font-mono opacity-80">{opening.eco}</span>
+                      <span className="ml-2 shrink-0 font-mono text-[10px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                        {opening.eco}
+                      </span>
                     </div>
                   )}
 
                   <div
                     ref={moveListScrollRef}
-                    className="flex-1 overflow-y-auto rounded-xl border border-[var(--border-hairline)] p-1.5"
+                    className="flex-1 overflow-y-auto py-1"
                   >
                     {moveRows.length === 0 ? (
                       !isOnlineMode && !gameResult ? (
-                        <div className="flex h-full flex-col p-1">
+                        <div className="flex h-full flex-col pt-1.5">
                           <PlayHubCard
                             activeBotName={bot.name}
                             activeBotElo={bot.elo}
@@ -3535,26 +3583,29 @@ export function VyuhaApp() {
                         </div>
                       )
                     ) : (
-                      <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-y-0.5 text-sm">
+                      <div className="divide-y divide-[var(--border-hairline)] text-sm">
                         {moveRows.map((row) => {
                           const wRev = review?.plies.find((p) => p.ply === row.wPly);
                           const bRev = row.bPly ? review?.plies.find((p) => p.ply === row.bPly) : undefined;
                           const showBadge = (cls?: MoveClass) =>
                             cls && cls !== "good" && cls !== "excellent";
                           return (
-                            <React.Fragment key={row.num}>
-                              <span className="px-1 py-1 text-right font-mono text-xs text-slate-400 tabular-nums">
-                                {row.num}.
+                            <div
+                              key={row.num}
+                              className="grid grid-cols-[2.35rem_1fr_1fr] items-stretch odd:bg-black/[0.018] dark:odd:bg-white/[0.018]"
+                            >
+                              <span className="flex items-center justify-end border-r border-[var(--border-hairline)] pr-2 font-mono text-[11px] text-slate-400 tabular-nums">
+                                {row.num}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setViewPly(row.wPly)}
-                                className={`btn-tactile flex items-center justify-between gap-1 rounded-md px-2 py-1 text-left font-mono text-[13px] font-medium ${
+                                className={`btn-tactile flex items-center justify-between gap-1 px-2.5 py-1.5 text-left font-mono text-[12.5px] font-medium transition-colors ${
                                   viewPly === row.wPly
                                     ? "bg-emerald-600 text-white"
                                     : wRev
-                                    ? `${CLASS_STYLE[wRev.classification]} hover:bg-slate-100 dark:hover:bg-white/5`
-                                    : "hover:bg-slate-100 dark:hover:bg-white/5"
+                                    ? `${CLASS_STYLE[wRev.classification]} hover:bg-black/[0.04] dark:hover:bg-white/[0.05]`
+                                    : "hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
                                 }`}
                               >
                                 <span>{row.w}</span>
@@ -3566,12 +3617,12 @@ export function VyuhaApp() {
                                 <button
                                   type="button"
                                   onClick={() => setViewPly(row.bPly!)}
-                                  className={`btn-tactile flex items-center justify-between gap-1 rounded-md px-2 py-1 text-left font-mono text-[13px] font-medium ${
+                                  className={`btn-tactile flex items-center justify-between gap-1 border-l border-[var(--border-hairline)] px-2.5 py-1.5 text-left font-mono text-[12.5px] font-medium transition-colors ${
                                     viewPly === row.bPly
                                       ? "bg-emerald-600 text-white"
                                       : bRev
-                                      ? `${CLASS_STYLE[bRev.classification]} hover:bg-slate-100 dark:hover:bg-white/5`
-                                      : "hover:bg-slate-100 dark:hover:bg-white/5"
+                                      ? `${CLASS_STYLE[bRev.classification]} hover:bg-black/[0.04] dark:hover:bg-white/[0.05]`
+                                      : "hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
                                   }`}
                                 >
                                   <span>{row.b}</span>
@@ -3580,9 +3631,9 @@ export function VyuhaApp() {
                                   )}
                                 </button>
                               ) : (
-                                <span />
+                                <span className="border-l border-[var(--border-hairline)]" />
                               )}
-                            </React.Fragment>
+                            </div>
                           );
                         })}
                       </div>
@@ -3641,10 +3692,10 @@ export function VyuhaApp() {
                     </div>
                   ) : review ? (
                     <>
-                      {/* Coach Verdict Card (Chess.com-style coaching + live Rust explain_move link) */}
+                      {/* Coach Verdict Line (ruled ledger editorial note) */}
                       {currentPlyReview && (
-                        <div className="anim-panel-reveal rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-2.5">
-                          <div className="flex items-start gap-2.5">
+                        <div className="anim-panel-reveal border-l-2 border-emerald-600/80 pl-3 dark:border-emerald-500/75">
+                          <div className="flex items-start gap-2">
                             <MoveBadge classification={currentPlyReview.classification} size="md" className="mt-0.5" />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-1">
@@ -3664,7 +3715,7 @@ export function VyuhaApp() {
                                   chessViewed.isStalemate()
                                 )}
                               </p>
-                              <div className="mt-2 flex flex-wrap gap-1.5">
+                              <div className="mt-1.5 flex flex-wrap gap-3 text-[10.5px] font-semibold">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -3681,7 +3732,7 @@ export function VyuhaApp() {
                                       depth: 2,
                                     });
                                   }}
-                                  className="btn-tactile rounded-md bg-[var(--surface-elevated)] px-2 py-1 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-[var(--border-hairline)] hover:opacity-90 dark:text-emerald-300"
+                                  className="text-emerald-700 hover:underline dark:text-emerald-400"
                                 >
                                   Explain Why?
                                 </button>
@@ -3699,7 +3750,7 @@ export function VyuhaApp() {
                                     <button
                                       type="button"
                                       onClick={() => setViewPly(nextMoment.ply)}
-                                      className="btn-tactile rounded-md bg-[var(--surface-elevated)] px-2 py-1 text-[10.5px] font-semibold text-slate-700 ring-1 ring-[var(--border-hairline)] hover:opacity-90 dark:text-slate-200"
+                                      className="text-slate-600 hover:text-slate-900 hover:underline dark:text-slate-300 dark:hover:text-white"
                                     >
                                       Next moment →
                                     </button>
@@ -3711,16 +3762,21 @@ export function VyuhaApp() {
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-xl bg-[#f4f0e6] p-3 text-slate-900 ring-1 ring-black/10">
-                          <div className="text-[11px] font-medium opacity-70">White accuracy</div>
-                          <div className="mt-0.5 font-mono text-2xl font-bold tabular-nums">
+                      {/* Flat Split Accuracy Ledger */}
+                      <div className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] border-y border-[var(--border-hairline)] py-2.5">
+                        <div className="pr-3">
+                          <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                            White accuracy
+                          </div>
+                          <div className="mt-0.5 font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                             {review.whiteAccuracy}%
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#1e293b] p-3 text-white ring-1 ring-white/10">
-                          <div className="text-[11px] font-medium opacity-70">Black accuracy</div>
-                          <div className="mt-0.5 font-mono text-2xl font-bold tabular-nums">
+                        <div className="pl-3">
+                          <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                            Black accuracy
+                          </div>
+                          <div className="mt-0.5 font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                             {review.blackAccuracy}%
                           </div>
                         </div>
@@ -3732,14 +3788,14 @@ export function VyuhaApp() {
                         onSelectPly={(ply) => setViewPly(ply)}
                       />
 
-                      {/* Full White vs Black Classification Breakdown */}
-                      <div className="rounded-xl border border-[var(--border-hairline)] px-2.5 py-2">
-                        <div className="mb-1 grid grid-cols-[1fr_2.5rem_2.5rem] text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                      {/* Ruled White vs Black Classification Breakdown */}
+                      <div>
+                        <div className="grid grid-cols-[1fr_2.5rem_2.5rem] border-b border-[var(--border-hairline)] pb-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                           <span>Move quality</span>
                           <span className="text-center">W</span>
                           <span className="text-center">B</span>
                         </div>
-                        <div className="space-y-1">
+                        <div className="divide-y divide-[var(--border-hairline)]">
                           {BREAKDOWN_ORDER.filter(
                             (cls) =>
                               cls === "best" ||
@@ -3750,7 +3806,7 @@ export function VyuhaApp() {
                           ).map((cls) => (
                             <div
                               key={cls}
-                              className="grid grid-cols-[1fr_2.5rem_2.5rem] items-center text-[11px]"
+                              className="grid grid-cols-[1fr_2.5rem_2.5rem] items-center py-1.5 text-[11px]"
                             >
                               <span className="flex items-center gap-1.5 font-medium">
                                 <MoveBadge classification={cls} size="sm" />
@@ -3769,36 +3825,38 @@ export function VyuhaApp() {
                         </div>
                       </div>
 
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          Key moments (click to inspect)
+                      <div>
+                        <p className="border-b border-[var(--border-hairline)] pb-1 text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                          Key moments
                         </p>
                         {review.plies.filter((p) => p.classification === "blunder" || p.classification === "mistake" || p.classification === "inaccuracy").length === 0 ? (
-                          <p className="rounded-lg bg-emerald-500/10 p-2.5 text-emerald-700 dark:text-emerald-300">
+                          <p className="py-2.5 text-emerald-700 dark:text-emerald-400">
                             Clean game — no inaccuracies, mistakes, or blunders detected.
                           </p>
                         ) : (
-                          review.plies
-                            .filter((p) => p.classification === "blunder" || p.classification === "mistake" || p.classification === "inaccuracy")
-                            .map((p) => (
-                              <button
-                                key={p.ply}
-                                type="button"
-                                onClick={() => setViewPly(p.ply)}
-                                className={`btn-tactile flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left ring-1 ring-inset ${
-                                  viewPly === p.ply
-                                    ? "bg-emerald-500/10 ring-emerald-500/40"
-                                    : "ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5"
-                                }`}
-                              >
-                                <span className="font-mono font-semibold">
-                                  {Math.ceil(p.ply / 2)}.{p.color === "b" ? ".." : ""} {p.san}
-                                </span>
-                                <span className={`font-medium capitalize ${CLASS_STYLE[p.classification]}`}>
-                                  {p.classification} (−{p.winPctLoss}%)
-                                </span>
-                              </button>
-                            ))
+                          <div className="divide-y divide-[var(--border-hairline)]">
+                            {review.plies
+                              .filter((p) => p.classification === "blunder" || p.classification === "mistake" || p.classification === "inaccuracy")
+                              .map((p) => (
+                                <button
+                                  key={p.ply}
+                                  type="button"
+                                  onClick={() => setViewPly(p.ply)}
+                                  className={`flex w-full items-center justify-between py-2 pl-2 pr-1 text-left transition-colors ${
+                                    viewPly === p.ply
+                                      ? "border-l-2 border-emerald-600 bg-emerald-500/8 dark:border-emerald-500"
+                                      : "border-l-2 border-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                                  }`}
+                                >
+                                  <span className="font-mono font-semibold tabular-nums">
+                                    {Math.ceil(p.ply / 2)}.{p.color === "b" ? ".." : ""} {p.san}
+                                  </span>
+                                  <span className={`font-medium capitalize ${CLASS_STYLE[p.classification]}`}>
+                                    {p.classification} (−{p.winPctLoss}%)
+                                  </span>
+                                </button>
+                              ))}
+                          </div>
                         )}
                       </div>
                     </>
@@ -3822,14 +3880,14 @@ export function VyuhaApp() {
               )}
             </div>
 
-            {/* Always-Visible Playback Nav across Moves / Why? / Review */}
-            <div className="flex items-center justify-around rounded-xl bg-[var(--surface-subtle)] py-1">
+            {/* Hairline Playback Scrubber across Moves / Why? / Review */}
+            <div className="flex items-center justify-around border-t border-[var(--border-hairline)] py-1.5">
               <button
                 type="button"
                 aria-label="First move"
                 disabled={viewPly === 0}
                 onClick={() => setViewPly(0)}
-                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+                className="btn-tactile rounded-md p-1.5 text-slate-700 hover:bg-black/[0.05] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/10"
               >
                 <ChevronFirst className="h-4 w-4" />
               </button>
@@ -3838,11 +3896,11 @@ export function VyuhaApp() {
                 aria-label="Previous move"
                 disabled={viewPly === 0}
                 onClick={() => setViewPly((p) => Math.max(0, p - 1))}
-                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+                className="btn-tactile rounded-md p-1.5 text-slate-700 hover:bg-black/[0.05] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/10"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="min-w-[3.5rem] text-center font-mono text-[10px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+              <span className="min-w-[3.5rem] text-center font-mono text-[10.5px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
                 {viewPly}/{fens.length - 1}
               </span>
               <button
@@ -3850,7 +3908,7 @@ export function VyuhaApp() {
                 aria-label="Next move"
                 disabled={viewPly >= fens.length - 1}
                 onClick={() => setViewPly((p) => Math.min(fens.length - 1, p + 1))}
-                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+                className="btn-tactile rounded-md p-1.5 text-slate-700 hover:bg-black/[0.05] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/10"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -3859,22 +3917,22 @@ export function VyuhaApp() {
                 aria-label="Latest move"
                 disabled={viewPly >= fens.length - 1}
                 onClick={() => setViewPly(fens.length - 1)}
-                className="btn-tactile rounded-lg p-1.5 hover:bg-white disabled:opacity-35 dark:hover:bg-white/10"
+                className="btn-tactile rounded-md p-1.5 text-slate-700 hover:bg-black/[0.05] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/10"
               >
                 <ChevronLast className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Game Action Bar (all viewports) */}
-            <div className="grid grid-cols-5 gap-1.5 border-t border-[var(--border-hairline)] pt-2.5">
+            {/* Utility Action Bar (all viewports) */}
+            <div className="grid grid-cols-5 divide-x divide-[var(--border-hairline)] border-t border-[var(--border-hairline)] pt-2">
               <button
                 type="button"
                 title="Hint (H)"
                 onClick={handleHint}
                 disabled={isOnlineFairPlayLock || !engineReady || !isGameActive || chessNow.turn() !== effectiveMyColor}
-                className="btn-tactile flex flex-col items-center rounded-xl bg-[var(--surface-subtle)] py-2 text-[10px] font-semibold hover:bg-slate-200/80 disabled:opacity-40 dark:hover:bg-white/10"
+                className="btn-tactile flex flex-col items-center rounded-md py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-black/[0.04] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/[0.06]"
               >
-                <Lightbulb className="mb-0.5 h-4 w-4" />
+                <Lightbulb className="mb-0.5 h-3.5 w-3.5" />
                 Hint
               </button>
               <button
@@ -3882,18 +3940,18 @@ export function VyuhaApp() {
                 title="Takeback (U)"
                 onClick={handleTakeback}
                 disabled={isOnlineFairPlayLock || uciMoves.length === 0}
-                className="btn-tactile flex flex-col items-center rounded-xl bg-[var(--surface-subtle)] py-2 text-[10px] font-semibold hover:bg-slate-200/80 disabled:opacity-40 dark:hover:bg-white/10"
+                className="btn-tactile flex flex-col items-center rounded-md py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-black/[0.04] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/[0.06]"
               >
-                <Undo2 className="mb-0.5 h-4 w-4" />
+                <Undo2 className="mb-0.5 h-3.5 w-3.5" />
                 Undo
               </button>
               <button
                 type="button"
                 title="Flip board (F)"
                 onClick={() => setOrientation((o) => (o === "w" ? "b" : "w"))}
-                className="btn-tactile flex flex-col items-center rounded-xl bg-[var(--surface-subtle)] py-2 text-[10px] font-semibold hover:bg-slate-200/80 dark:hover:bg-white/10"
+                className="btn-tactile flex flex-col items-center rounded-md py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-black/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.06]"
               >
-                <RotateCcw className="mb-0.5 h-4 w-4" />
+                <RotateCcw className="mb-0.5 h-3.5 w-3.5" />
                 Flip
               </button>
               <button
@@ -3914,9 +3972,9 @@ export function VyuhaApp() {
                   playSound("gameover", soundRef.current);
                 }}
                 disabled={!isGameActive}
-                className="btn-tactile flex flex-col items-center rounded-xl bg-[var(--surface-subtle)] py-2 text-[10px] font-semibold hover:bg-slate-200/80 disabled:opacity-40 dark:hover:bg-white/10"
+                className="btn-tactile flex flex-col items-center rounded-md py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-black/[0.04] disabled:opacity-35 dark:text-slate-200 dark:hover:bg-white/[0.06]"
               >
-                <Handshake className="mb-0.5 h-4 w-4" />
+                <Handshake className="mb-0.5 h-3.5 w-3.5" />
                 Draw
               </button>
               <button
@@ -3936,9 +3994,9 @@ export function VyuhaApp() {
                   playSound("gameover", soundRef.current);
                 }}
                 disabled={!isGameActive}
-                className="btn-tactile flex flex-col items-center rounded-xl bg-red-500/10 py-2 text-[10px] font-semibold text-red-700 hover:bg-red-500/20 disabled:opacity-40 dark:text-red-300"
+                className="btn-tactile flex flex-col items-center rounded-md py-1.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-500/10 disabled:opacity-35 dark:text-rose-400"
               >
-                <Flag className="mb-0.5 h-4 w-4" />
+                <Flag className="mb-0.5 h-3.5 w-3.5" />
                 {isOnlineMode && (onlineGame?.ply ?? 0) < 2 ? "Abort" : "Resign"}
               </button>
             </div>

@@ -206,7 +206,7 @@ pub fn detect_threats(before_board: &Board, mv: Move) -> Vec<ThreatItem> {
             }
         }
     }
-    hanging.sort_by(|a, b| b.0.cmp(&a.0));
+    hanging.sort_by_key(|h| std::cmp::Reverse(h.0));
     for (_, sq, p) in hanging.into_iter().take(2) {
         threats.push(ThreatItem {
             kind: "hanging",

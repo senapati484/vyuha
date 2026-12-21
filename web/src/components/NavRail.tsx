@@ -38,6 +38,7 @@ interface NavRailProps {
   engineError: string | null;
   zenMode: boolean;
   dark: boolean;
+  macInset?: boolean;
   profile: UserProfile | null;
   onlineCount: number;
   activeView: "board" | "profile";
@@ -80,6 +81,7 @@ export function NavRail({
   engineError,
   zenMode,
   dark,
+  macInset = false,
   profile,
   onlineCount,
   activeView,
@@ -204,8 +206,17 @@ export function NavRail({
     <>
       <aside
         aria-label="Primary navigation"
-        className="sticky top-0 hidden h-screen w-[176px] shrink-0 flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 px-3 py-4 backdrop-blur-md lg:flex"
+        className={`sticky top-0 hidden h-[100dvh] w-[176px] shrink-0 flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 px-3 pb-4 backdrop-blur-md lg:flex ${
+          macInset ? "pt-10" : "pt-4"
+        }`}
       >
+        {macInset && (
+          <div
+            data-tauri-drag-region
+            className="absolute inset-x-0 top-0 h-8 cursor-default select-none"
+            aria-hidden="true"
+          />
+        )}
         <div className="space-y-5">
           {/* Brand Emblem */}
           <button

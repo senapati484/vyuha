@@ -159,13 +159,29 @@ function scoreSystemVoice(voice: SpeechSynthesisVoice, coach: CoachProfile): num
 }
 
 export function listBestEnglishVoices(): SpeechSynthesisVoice[] {
-  return getAvailableVoices()
-    .filter(
-      (v) =>
-        v.lang.toLowerCase().startsWith("en") &&
-        !NOVELTY_BLOCKLIST.some((bad) => v.name.toLowerCase().includes(bad))
-    )
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const bestByName = new Map<string, SpeechSynthesisVoice>();
+  const rank = (v: SpeechSynthesisVoice) => {
+    const n = v.name.toLowerCase();
+    const u = (v.voiceURI ?? "").toLowerCase();
+    let s = 0;
+    if (n.includes("siri") || u.includes("siri")) s += 40;
+    if (n.includes("neural") || n.includes("natural")) s += 30;
+    if (n.includes("premium") || u.includes("premium")) s += 20;
+    if (n.includes("enhanced") || u.includes("enhanced")) s += 15;
+    if (v.localService) s += 5;
+    if (v.default) s += 2;
+    return s;
+  };
+  for (const v of getAvailableVoices()) {
+    if (!v.lang.toLowerCase().startsWith("en")) continue;
+    if (NOVELTY_BLOCKLIST.some((bad) => v.name.toLowerCase().includes(bad))) continue;
+    const key = v.name.trim().toLowerCase();
+    const prev = bestByName.get(key);
+    if (!prev || rank(v) > rank(prev)) {
+      bestByName.set(key, v);
+    }
+  }
+  return Array.from(bestByName.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function pickBestSystemVoice(

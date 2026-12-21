@@ -183,7 +183,7 @@ pub fn parse_go(line: &str, overhead_ms: u64) -> SearchLimits {
 pub fn apply_option(options: &mut UciOptions, searcher: &mut Searcher, line: &str) {
     // Syntax: setoption name <name...> [value <value...>]
     let tokens: Vec<&str> = line.split_whitespace().collect();
-    if tokens.len() < 3 || tokens[1].to_ascii_lowercase() != "name" {
+    if tokens.len() < 3 || !tokens[1].eq_ignore_ascii_case("name") {
         return;
     }
     let val_idx = tokens.iter().position(|t| t.eq_ignore_ascii_case("value"));
@@ -200,8 +200,7 @@ pub fn apply_option(options: &mut UciOptions, searcher: &mut Searcher, line: &st
         }
         "threads" => {
             if let Ok(t) = value.parse::<usize>() {
-                // Single-threaded in v1 (ADR-009).
-                options.threads = t.clamp(1, 1);
+                options.threads = t.clamp(1, 64);
             }
         }
         "move overhead" => {
@@ -271,7 +270,7 @@ pub fn print_uci_id<W: Write>(out: &mut W) -> io::Result<()> {
     writeln!(out, "id name {ENGINE_NAME} {ENGINE_VERSION}")?;
     writeln!(out, "id author {ENGINE_AUTHOR}")?;
     writeln!(out, "option name Hash type spin default 64 min 1 max 2048")?;
-    writeln!(out, "option name Threads type spin default 1 min 1 max 1")?;
+    writeln!(out, "option name Threads type spin default 1 min 1 max 64")?;
     writeln!(out, "option name Move Overhead type spin default 20 min 0 max 500")?;
     writeln!(out, "option name MultiPV type spin default 1 min 1 max 10")?;
     writeln!(out, "option name UCI_LimitStrength type check default false")?;
@@ -350,6 +349,7 @@ pub fn run_uci_loop() {
                 stop_worker(&stop_flag, &mut worker, &mut searcher);
                 let limits = parse_go(line, options.move_overhead_ms);
                 let knobs = options.effective_knobs();
+                let threads = options.threads;
                 let mut b_clone = board.clone();
                 let mut s = searcher.take().expect("searcher available");
                 stop_flag = Arc::new(AtomicBool::new(false));
@@ -377,7 +377,7 @@ pub fn run_uci_loop() {
                         let _ = writeln!(out, "{line}").and_then(|_| out.flush());
                         r
                     } else {
-                        s.search_with_info(&mut b_clone, &limits, |info| {
+                        s.search_smp_with_info(&mut b_clone, &limits, threads, |info| {
                             let line = format_info(info);
                             let mut out = io::stdout().lock();
                             let _ = writeln!(out, "{line}").and_then(|_| out.flush());

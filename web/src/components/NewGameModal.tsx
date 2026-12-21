@@ -286,7 +286,7 @@ export function NewGameModal({
           <button
             type="button"
             onClick={onStart}
-            className="btn-tactile flex-[1.35] rounded-xl bg-emerald-600 py-2.5 text-sm font-bold tracking-[-0.01em] text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.75)] hover:bg-emerald-500"
+            className="btn-tactile flex-[1.35] rounded-xl bg-emerald-600 py-2.5 text-sm font-bold tracking-[-0.01em] text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
           >
             Play {bot.name} · {bot.elo}
           </button>

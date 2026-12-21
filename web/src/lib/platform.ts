@@ -15,6 +15,46 @@ export function isAndroidWebView(): boolean {
   return /Android/i.test(navigator.userAgent);
 }
 
+export function isMacTauri(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return isTauri() && /Mac/i.test(navigator.userAgent);
+}
+
+/**
+ * Keeps the entire platform chrome (HTML root `.dark`, `color-scheme`, overscroll
+ * canvas background, `<meta name="theme-color">`, and Tauri native window title bar /
+ * traffic-light theme / background color) perfectly in sync with Vyuha's theme toggle.
+ */
+export function syncAppTheme(dark: boolean): void {
+  if (typeof document === "undefined") return;
+  const bg = dark ? "#090d14" : "#e8e4da";
+  const root = document.documentElement;
+  root.classList.toggle("dark", dark);
+  root.style.colorScheme = dark ? "dark" : "light";
+  root.style.backgroundColor = bg;
+  if (document.body) {
+    document.body.style.backgroundColor = bg;
+  }
+
+  let metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metas.length === 0) {
+    const m = document.createElement("meta");
+    m.name = "theme-color";
+    document.head.appendChild(m);
+    metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  }
+  metas.forEach((m) => {
+    m.removeAttribute("media");
+    m.content = bg;
+  });
+
+  if (isTauri() && !isAndroidWebView()) {
+    void import("@tauri-apps/api/core")
+      .then(({ invoke }) => invoke("app_set_theme", { dark }))
+      .catch(() => {});
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauri()) {
     const { openUrl } = await import("@tauri-apps/plugin-opener");
@@ -52,6 +92,36 @@ export async function cancelLoopbackAuth(): Promise<void> {
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("auth_cancel_loopback");
+  } catch {
+    // Ignore cleanup errors.
+  }
+}
+
+export async function saveNativeSession(key: string, value: string): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("auth_save_session", { key, value });
+  } catch (err) {
+    console.warn("[vyuha-auth] Failed to persist native session:", err);
+  }
+}
+
+export async function loadNativeSession(): Promise<Array<{ key: string; value: string }>> {
+  if (!isTauri()) return [];
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<Array<{ key: string; value: string }>>("auth_load_session");
+  } catch {
+    return [];
+  }
+}
+
+export async function clearNativeSession(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("auth_clear_session");
   } catch {
     // Ignore cleanup errors.
   }

@@ -19,7 +19,10 @@
         "minWidth": 360,
         "minHeight": 600,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "backgroundColor": "#090d14"
       }
     ],
     "security": {
@@ -40,11 +43,35 @@
     "shortDescription": "From-scratch Rust chess engine, bots, classical coaches & multiplayer.",
     "longDescription": "Play against Vyuha, a from-scratch Rust chess engine running natively across macOS, Windows, Linux, and Android with smooth animations, reasoning traces, classical champion coaches, adaptive bots, and Firebase multiplayer.",
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "dmg": {
+        "background": "dmg/background.png",
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 212
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 212
+        }
+      }
     },
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "headerImage": "windows/nsis-header.bmp",
+        "sidebarImage": "windows/nsis-sidebar.bmp",
+        "uninstallerHeaderImage": "windows/nsis-header.bmp",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      },
+      "wix": {
+        "bannerPath": "windows/wix-banner.bmp",
+        "dialogImagePath": "windows/wix-dialog.bmp"
       }
     }
   },

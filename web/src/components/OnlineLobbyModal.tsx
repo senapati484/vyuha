@@ -276,7 +276,7 @@ export function OnlineLobbyModal({
             <button
               type="button"
               onClick={() => void onSignIn()}
-              className="btn-tactile rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.75)] hover:bg-emerald-500"
+              className="btn-tactile rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
             >
               Continue with Google
             </button>
@@ -359,7 +359,7 @@ export function OnlineLobbyModal({
                   <button
                     type="button"
                     onClick={() => void handleStartQueue()}
-                    className="btn-tactile w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.75)] hover:bg-emerald-500"
+                    className="btn-tactile w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
                   >
                     Find {selTc.label} Opponent
                   </button>

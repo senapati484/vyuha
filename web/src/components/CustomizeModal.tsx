@@ -194,7 +194,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                   <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
                     Surface texture ({BOARD_FINISHES.length})
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-2 md:grid-cols-4">
+                  <div className="-mx-0.5 grid max-h-[168px] grid-cols-2 gap-1.5 overflow-y-auto px-0.5 py-0.5 sm:grid-cols-2 md:grid-cols-4">
                     {BOARD_FINISHES.map((fin) => {
                       const active = prefs.boardFinish === fin.id;
                       return (

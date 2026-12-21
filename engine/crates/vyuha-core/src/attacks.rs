@@ -114,6 +114,7 @@ fn build_magics(is_rook: bool, rng: &mut Rng) -> ([Magic; 64], Vec<u64>) {
     let mut epoch = vec![0u32; 4096];
     let mut cur_epoch = 0u32;
 
+    #[allow(clippy::needless_range_loop)]
     for sq in 0..64 {
         let mask = if is_rook { rook_mask(sq) } else { bishop_mask(sq) };
         let bits = mask.count_ones();
@@ -177,7 +178,8 @@ impl AttackTables {
         let mut knight = [Bitboard::EMPTY; 64];
         let mut king = [Bitboard::EMPTY; 64];
 
-        for sq in 0..64 {
+        #[allow(clippy::needless_range_loop)]
+    for sq in 0..64 {
             let bb = Bitboard(1u64 << sq);
             pawn[Color::White.index()][sq] = bb.north_west() | bb.north_east();
             pawn[Color::Black.index()][sq] = bb.south_west() | bb.south_east();

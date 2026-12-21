@@ -68,10 +68,7 @@ pub fn see(board: &Board, mv: Move) -> i32 {
     let mut attackers = board.attackers_to(to, occ) & occ;
     let mut side = us.flip();
 
-    loop {
-        let Some((sq, piece)) = least_valuable_attacker(board, attackers, side) else {
-            break;
-        };
+    while let Some((sq, piece)) = least_valuable_attacker(board, attackers, side) {
         d += 1;
         if d >= 32 {
             break;

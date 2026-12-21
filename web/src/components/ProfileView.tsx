@@ -4,21 +4,28 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Award,
+  BookOpen,
   Bot,
   Check,
   ChevronRight,
+  Clock,
+  Compass,
   Copy,
+  Crown,
   Flame,
   GraduationCap,
   Heart,
   MessageSquare,
   Pencil,
   Play,
+  Scale,
   Search,
-  Sparkles,
+  Shield,
   Star,
   Swords,
+  Target,
   Timer,
+  Trophy,
   UserPlus,
   Users,
   X,
@@ -30,7 +37,14 @@ import { RatingTrendChart } from "./RatingTrendChart";
 import { ChessPiece } from "./pieces";
 import { VYUHA_COACHES } from "@/data/coaches";
 import { ALL_PLAYABLE_BOTS, TOTAL_BOT_COUNT } from "./PlayBotsPanel";
-import { evaluateAwards } from "@/lib/awards";
+import {
+  AWARD_CATEGORY_META,
+  AWARD_RARITY_LABEL,
+  AwardCategory,
+  AwardIconKey,
+  AwardRarity,
+  evaluateAwards,
+} from "@/lib/awards";
 import { fetchRatingHistory, fetchUserGames, toggleStarredGame } from "@/lib/historyService";
 import {
   BotProgressEntry,
@@ -269,6 +283,43 @@ function PlayerRowAvatar({
   );
 }
 
+function AwardIcon({ name, className }: { name: AwardIconKey; className?: string }) {
+  switch (name) {
+    case "trophy":
+      return <Trophy className={className} />;
+    case "swords":
+      return <Swords className={className} />;
+    case "bot":
+      return <Bot className={className} />;
+    case "crown":
+      return <Crown className={className} />;
+    case "target":
+      return <Target className={className} />;
+    case "flame":
+      return <Flame className={className} />;
+    case "graduation":
+      return <GraduationCap className={className} />;
+    case "compass":
+      return <Compass className={className} />;
+    case "users":
+      return <Users className={className} />;
+    case "zap":
+      return <Zap className={className} />;
+    case "shield":
+      return <Shield className={className} />;
+    case "star":
+      return <Star className={className} />;
+    case "clock":
+      return <Clock className={className} />;
+    case "scale":
+      return <Scale className={className} />;
+    case "book":
+      return <BookOpen className={className} />;
+    default:
+      return <Award className={className} />;
+  }
+}
+
 export function ProfileView({
   myProfile,
   viewedProfile,
@@ -306,6 +357,7 @@ export function ProfileView({
   const [copiedId, setCopiedId] = useState<"handle" | "uid" | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [awardFilter, setAwardFilter] = useState<AwardCategory | "all">("all");
 
   const profile = viewedProfile ?? myProfile;
   const uid = profile?.uid;
@@ -1272,18 +1324,21 @@ export function ProfileView({
                 </button>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {awards.slice(0, 6).map((a) => (
-                  <span
-                    key={a.id}
-                    title={`${a.title}: ${a.description}`}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                      a.unlocked ? "text-white shadow-sm" : "bg-[var(--surface-subtle)] opacity-35"
-                    }`}
-                    style={a.unlocked ? { backgroundColor: a.accent } : undefined}
-                  >
-                    <Award className="h-4 w-4" />
-                  </span>
-                ))}
+                {[...awards]
+                  .sort((a, b) => Number(b.unlocked) - Number(a.unlocked))
+                  .slice(0, 8)
+                  .map((a) => (
+                    <span
+                      key={a.id}
+                      title={`${a.title}: ${a.description}`}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                        a.unlocked ? "text-white shadow-sm" : "bg-[var(--surface-subtle)] opacity-35"
+                      }`}
+                      style={a.unlocked ? { backgroundColor: a.accent } : undefined}
+                    >
+                      <AwardIcon name={a.icon} className="h-4 w-4" />
+                    </span>
+                  ))}
               </div>
             </div>
           </div>
@@ -1671,31 +1726,159 @@ export function ProfileView({
       )}
 
       {/* Awards Tab */}
-      {tab === "awards" && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {awards.map((a) => (
-            <div
-              key={a.id}
-              className={`rounded-2xl border p-4 text-xs shadow-sm ${
-                a.unlocked
-                  ? "border-emerald-500/30 bg-[var(--surface-panel)]"
-                  : "border-[var(--border-hairline)] bg-[var(--surface-subtle)]/50 opacity-60"
-              }`}
-            >
-              <span
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm"
-                style={{ backgroundColor: a.unlocked ? a.accent : "#475569" }}
+      {tab === "awards" && (() => {
+        const unlockedCount = awards.filter((a) => a.unlocked).length;
+        const totalPct = awards.length > 0 ? Math.round((unlockedCount / awards.length) * 100) : 0;
+        const visibleAwards =
+          awardFilter === "all" ? awards : awards.filter((a) => a.category === awardFilter);
+        const rarityStyle: Record<AwardRarity, string> = {
+          common: "bg-slate-500/12 text-slate-700 dark:text-slate-300",
+          rare: "bg-sky-500/14 text-sky-800 dark:text-sky-200",
+          epic: "bg-violet-500/14 text-violet-800 dark:text-violet-200",
+          legendary: "bg-amber-500/16 text-amber-800 dark:text-amber-200",
+        };
+        const rarityCounts = (["common", "rare", "epic", "legendary"] as AwardRarity[]).map(
+          (r) => ({
+            rarity: r,
+            got: awards.filter((a) => a.rarity === r && a.unlocked).length,
+            total: awards.filter((a) => a.rarity === r).length,
+          })
+        );
+        return (
+          <div className="space-y-4">
+            {/* Summary Progress Banner */}
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold">
+                    Achievements ({unlockedCount} / {awards.length})
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Tracked automatically from your matches, bot mastery, ratings, and classical coach games.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold">
+                  {rarityCounts.map(({ rarity, got, total }) => (
+                    <span
+                      key={rarity}
+                      className={`rounded-md px-2 py-0.5 tabular-nums ${rarityStyle[rarity]}`}
+                    >
+                      {AWARD_RARITY_LABEL[rarity]} {got}/{total}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                <div
+                  className="h-full origin-left rounded-full bg-emerald-600 transition-transform duration-300 dark:bg-emerald-500"
+                  style={{ transform: `scaleX(${Math.max(0.015, totalPct / 100)})` }}
+                />
+              </div>
+              {/* Category Filter Pills */}
+              <div
+                role="tablist"
+                aria-label="Achievement categories"
+                className="mt-3 flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-semibold"
               >
-                {a.unlocked ? <Sparkles className="h-5 w-5" /> : <Award className="h-5 w-5" />}
-              </span>
-              <h4 className="mt-2.5 font-bold">{a.title}</h4>
-              <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                {a.description}
-              </p>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={awardFilter === "all"}
+                  onClick={() => setAwardFilter("all")}
+                  className={`btn-tactile shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition-colors ${
+                    awardFilter === "all"
+                      ? "bg-emerald-600 text-white"
+                      : "bg-[var(--surface-subtle)] text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                  }`}
+                >
+                  All ({awards.length})
+                </button>
+                {(Object.keys(AWARD_CATEGORY_META) as AwardCategory[]).map((cat) => {
+                  const catItems = awards.filter((a) => a.category === cat);
+                  const catDone = catItems.filter((a) => a.unlocked).length;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      role="tab"
+                      aria-selected={awardFilter === cat}
+                      onClick={() => setAwardFilter(cat)}
+                      className={`btn-tactile shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 transition-colors ${
+                        awardFilter === cat
+                          ? "bg-emerald-600 text-white"
+                          : "bg-[var(--surface-subtle)] text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                      }`}
+                    >
+                      {AWARD_CATEGORY_META[cat].label} ({catDone}/{catItems.length})
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          ))}
-        </div>
-      )}
+
+            {/* Achievements Grid */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {visibleAwards.map((a) => (
+                <div
+                  key={a.id}
+                  className={`flex flex-col rounded-2xl border p-4 text-xs shadow-sm transition-colors ${
+                    a.unlocked
+                      ? "border-emerald-500/35 bg-[var(--surface-panel)]"
+                      : "border-[var(--border-hairline)] bg-[var(--surface-panel)]/70"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${
+                        a.unlocked ? "" : "opacity-45"
+                      }`}
+                      style={{ backgroundColor: a.unlocked ? a.accent : "#475569" }}
+                    >
+                      <AwardIcon name={a.icon} className="h-5 w-5" />
+                    </span>
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                        rarityStyle[a.rarity]
+                      }`}
+                    >
+                      {AWARD_RARITY_LABEL[a.rarity]}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-1.5">
+                    <h4 className="font-bold">{a.title}</h4>
+                    {a.unlocked && (
+                      <Check
+                        className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-label="Unlocked"
+                      />
+                    )}
+                  </div>
+                  <p className="mt-0.5 flex-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    {a.description}
+                  </p>
+                  <div className="mt-3 space-y-1">
+                    <div className="flex items-center justify-between font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                      <span>{a.unlocked ? "Unlocked" : "Progress"}</span>
+                      <span>
+                        {a.current}/{a.target}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                      <div
+                        className="h-full origin-left rounded-full transition-transform duration-300"
+                        style={{
+                          transform: `scaleX(${Math.max(0.02, a.pct / 100)})`,
+                          backgroundColor: a.unlocked ? a.accent : "#64748b",
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {profile && isOwnProfile && editOpen && (
         <EditProfileModal

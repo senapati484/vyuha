@@ -305,8 +305,8 @@ fn pawn_masks() -> &'static PawnMasks {
     MASKS.get_or_init(|| {
         let mut files = [Bitboard::EMPTY; 8];
         let mut adjacent_files = [Bitboard::EMPTY; 8];
-        for f in 0..8usize {
-            files[f] = Bitboard(FILE_A << f);
+        for (f, slot) in files.iter_mut().enumerate() {
+            *slot = Bitboard(FILE_A << f);
         }
         for f in 0..8usize {
             let mut adj = 0u64;
@@ -316,6 +316,7 @@ fn pawn_masks() -> &'static PawnMasks {
         }
 
         let mut passed = [[Bitboard::EMPTY; 64]; 2];
+        #[allow(clippy::needless_range_loop)]
         for sq in 0..64usize {
             let f = sq % 8;
             let r = sq / 8;
