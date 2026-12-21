@@ -79,12 +79,16 @@ jobs:
 
       - name: Install Android SDK packages & NDK 27
         run: |
-          SDK_BIN="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_BIN="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDK_BIN" ]; then
-            SDK_BIN=$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
+            SDK_BIN=$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
           fi
           yes | "$SDK_BIN" --licenses >/dev/null 2>&1 || true
           "$SDK_BIN" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=${SDK_ROOT}/ndk/27.1.12297006" >> "$GITHUB_ENV"
 
       - name: Setup Rust stable with Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -101,8 +105,6 @@ jobs:
         run: npm --prefix web ci
 
       - name: Initialize Tauri Android project
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
         run: |
           if [ ! -d src-tauri/gen/android ]; then
             node web/node_modules/@tauri-apps/cli/tauri.js android init --ci
@@ -112,14 +114,10 @@ jobs:
           fi
 
       - name: Build Android universal APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
         run: node web/node_modules/@tauri-apps/cli/tauri.js android build --apk
 
       - name: Build Android App Bundle (AAB)
         if: inputs.build_aab != false
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
         run: node web/node_modules/@tauri-apps/cli/tauri.js android build --aab
 
       - name: Collect & optionally sign Android artifacts
