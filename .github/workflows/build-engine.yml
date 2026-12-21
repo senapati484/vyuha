@@ -47,31 +47,37 @@ jobs:
       matrix:
         include:
           - label: macOS-arm64
+            slug: mac-arm64
             os: macos-latest
             rust_target: aarch64-apple-darwin
             ext: ""
             archive: tar.gz
           - label: macOS-x64
+            slug: mac-x64
             os: macos-latest
             rust_target: x86_64-apple-darwin
             ext: ""
             archive: tar.gz
           - label: Windows-x64
+            slug: win-x64
             os: windows-latest
             rust_target: x86_64-pc-windows-msvc
             ext: ".exe"
             archive: zip
           - label: Windows-arm64
+            slug: win-arm64
             os: windows-11-arm
             rust_target: aarch64-pc-windows-msvc
             ext: ".exe"
             archive: zip
           - label: Linux-x64
+            slug: linux-x64
             os: ubuntu-22.04
             rust_target: x86_64-unknown-linux-gnu
             ext: ""
             archive: tar.gz
           - label: Linux-arm64
+            slug: linux-arm64
             os: ubuntu-24.04-arm
             rust_target: aarch64-unknown-linux-gnu
             ext: ""
@@ -101,11 +107,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-artifacts pkg
-          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           BIN_NAME="vyuha${{ matrix.ext }}"
           cp "engine/target/${{ matrix.rust_target }}/release/${BIN_NAME}" "pkg/${BIN_NAME}"
           cp LICENSE README.md pkg/
-          BASE="vyuha-engine_${VERSION}_${{ matrix.label }}"
+          BASE="vyuha-engine-${{ matrix.slug }}"
           if [ "${{ matrix.archive }}" = "zip" ]; then
             (cd pkg && 7z a "../release-artifacts/${BASE}.zip" *)
           else
@@ -143,8 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-artifacts
-          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          (cd web/out && zip -r "../../release-artifacts/Vyuha_${VERSION}_web-static.zip" .)
+          (cd web/out && zip -r "../../release-artifacts/vyuha-web.zip" .)
           ls -lh release-artifacts/
 
       - name: Upload web static bundle

@@ -47,10 +47,12 @@ jobs:
       matrix:
         include:
           - label: Linux-x64
+            slug: linux-x64
             os: ubuntu-22.04
             rust_target: x86_64-unknown-linux-gnu
             bundles: appimage,deb,rpm
           - label: Linux-arm64
+            slug: linux-arm64
             os: ubuntu-24.04-arm
             rust_target: aarch64-unknown-linux-gnu
             bundles: deb,rpm
@@ -105,11 +107,15 @@ jobs:
           if [ ! -d "$BUNDLE_DIR" ]; then
             BUNDLE_DIR="src-tauri/target/release/bundle"
           fi
-          find "$BUNDLE_DIR" -maxdepth 2 -type f \( \
-            -name "*.AppImage" -o \
-            -name "*.deb" -o \
-            -name "*.rpm" \
-          \) -exec cp -v {} release-artifacts/ \;
+          APPIMG_SRC=$(find "$BUNDLE_DIR" -maxdepth 2 -type f -name "*.AppImage" | head -n 1 || true)
+          DEB_SRC=$(find "$BUNDLE_DIR" -maxdepth 2 -type f -name "*.deb" | head -n 1 || true)
+          RPM_SRC=$(find "$BUNDLE_DIR" -maxdepth 2 -type f -name "*.rpm" | head -n 1 || true)
+          if [ -n "$APPIMG_SRC" ]; then
+            cp -v "$APPIMG_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.AppImage"
+            chmod +x "release-artifacts/vyuha-${{ matrix.slug }}.AppImage"
+          fi
+          [ -n "$DEB_SRC" ] && cp -v "$DEB_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.deb"
+          [ -n "$RPM_SRC" ] && cp -v "$RPM_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.rpm"
           ls -lh release-artifacts/
 
       - name: Upload ${{ matrix.label }} artifacts

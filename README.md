@@ -60,16 +60,16 @@ All **15 platform artifacts** are built automatically on every push to `main` vi
 
 | Platform | Target | Installer / Archive |
 | --- | --- | --- |
-| **macOS (Apple Silicon)** | `aarch64-apple-darwin` | `.dmg`, `.app.tar.gz` |
-| **macOS (Intel)** | `x86_64-apple-darwin` | `.dmg`, `.app.tar.gz` |
-| **Windows (x64)** | `x86_64-pc-windows-msvc` | `.exe` (NSIS), `.msi` (WiX) |
-| **Windows (ARM64)** | `aarch64-pc-windows-msvc` | `.exe` (NSIS), `.msi` (WiX) |
-| **Linux (x64)** | `x86_64-unknown-linux-gnu` | `.AppImage`, `.deb`, `.rpm` |
-| **Linux (ARM64)** | `aarch64-unknown-linux-gnu` | `.deb`, `.rpm` |
-| **Android** | Universal (4 ABIs) | `.apk` (unsigned unless keystore secrets set), `.aab` |
-| **iOS** | `aarch64-apple-ios` | `.ipa` (unsigned; sideload via AltStore / Sideloadly) |
-| **UCI Engine (CLI)** | All 6 desktop targets | `vyuha-engine_0.1.0_<os>.{tar.gz,zip}` |
-| **Web (Static)** | Browser / self-host | `Vyuha_0.1.0_web-static.zip` |
+| **macOS (Apple Silicon)** | `aarch64-apple-darwin` | `vyuha-mac-arm64.dmg`, `vyuha-mac-arm64.app.tar.gz` |
+| **macOS (Intel)** | `x86_64-apple-darwin` | `vyuha-mac-x64.dmg`, `vyuha-mac-x64.app.tar.gz` |
+| **Windows (x64)** | `x86_64-pc-windows-msvc` | `vyuha-win-x64.exe` (NSIS), `vyuha-win-x64.msi` (WiX) |
+| **Windows (ARM64)** | `aarch64-pc-windows-msvc` | `vyuha-win-arm64.exe` (NSIS), `vyuha-win-arm64.msi` (WiX) |
+| **Linux (x64)** | `x86_64-unknown-linux-gnu` | `vyuha-linux-x64.AppImage`, `vyuha-linux-x64.deb`, `vyuha-linux-x64.rpm` |
+| **Linux (ARM64)** | `aarch64-unknown-linux-gnu` | `vyuha-linux-arm64.deb`, `vyuha-linux-arm64.rpm` |
+| **Android** | Universal (4 ABIs) | `vyuha.apk` (aligned & signed), `vyuha.aab` |
+| **iOS** | `aarch64-apple-ios` | `vyuha.ipa` (unsigned; sideload via AltStore / Sideloadly) |
+| **UCI Engine (CLI)** | All 6 desktop targets | `vyuha-engine-{mac,win,linux}-{arm64,x64}.{tar.gz,zip}` |
+| **Web (Static)** | Browser / self-host | `vyuha-web.zip` |
 
 > Binary installers are gitignored under `distribution/v*/` (except `README.md` and `SHA256SUMS.txt`) so cloning stays fast; download binaries from GitHub Releases or run `make dist-fetch RUN_ID=<run-id>`.
 

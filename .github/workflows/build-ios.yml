@@ -71,10 +71,14 @@ jobs:
       - name: Ensure xcodegen is installed
         run: command -v xcodegen >/dev/null || brew install xcodegen
 
-      - name: Initialize Tauri iOS project
+      - name: Initialize Tauri iOS project & sync RGB app icons
         run: |
           if [ ! -d src-tauri/gen/apple ]; then
             node web/node_modules/@tauri-apps/cli/tauri.js ios init --ci
+          fi
+          APPICON_DIR=$(find src-tauri/gen/apple -type d -name "AppIcon.appiconset" | head -n 1 || true)
+          if [ -n "$APPICON_DIR" ]; then
+            cp -fv src-tauri/icons/ios/*.png "$APPICON_DIR/"
           fi
 
       - name: Build unsigned iOS app & package .ipa
@@ -83,13 +87,12 @@ jobs:
           set -euo pipefail
           node web/node_modules/@tauri-apps/cli/tauri.js ios build --target aarch64 --no-sign --ci
 
-          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           mkdir -p release-artifacts
 
           # Prefer Tauri's generated .ipa if present; otherwise wrap the built .app into an unsigned .ipa.
           IPA_SRC=$(find src-tauri/gen/apple/build -name "*.ipa" 2>/dev/null | head -n 1 || true)
           if [ -n "$IPA_SRC" ]; then
-            cp -v "$IPA_SRC" "release-artifacts/Vyuha_${VERSION}_iOS-unsigned.ipa"
+            cp -v "$IPA_SRC" "release-artifacts/vyuha.ipa"
           else
             APP_PATH=$(find src-tauri/gen/apple/build -type d -name "*.app" 2>/dev/null | head -n 1 || true)
             if [ -z "$APP_PATH" ]; then
@@ -99,7 +102,7 @@ jobs:
             fi
             mkdir -p release-artifacts/Payload
             cp -R "$APP_PATH" release-artifacts/Payload/
-            (cd release-artifacts && zip -qr "Vyuha_${VERSION}_iOS-unsigned.ipa" Payload && rm -rf Payload)
+            (cd release-artifacts && zip -qr "vyuha.ipa" Payload && rm -rf Payload)
           fi
           ls -lh release-artifacts/
 

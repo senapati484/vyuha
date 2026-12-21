@@ -47,8 +47,10 @@ jobs:
       matrix:
         include:
           - label: macOS-arm64
+            slug: mac-arm64
             rust_target: aarch64-apple-darwin
           - label: macOS-x64
+            slug: mac-x64
             rust_target: x86_64-apple-darwin
     runs-on: macos-latest
     steps:
@@ -76,23 +78,44 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix web ci
 
-      - name: Build macOS .dmg installer (${{ matrix.label }})
-        run: node web/node_modules/@tauri-apps/cli/tauri.js build --target ${{ matrix.rust_target }} --bundles dmg,app
+      - name: Build, ad-hoc seal & bundle macOS .dmg (${{ matrix.label }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          node web/node_modules/@tauri-apps/cli/tauri.js build --target ${{ matrix.rust_target }} --bundles app --no-sign
+          APP_PATH="src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/Vyuha.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH="src-tauri/target/release/bundle/macos/Vyuha.app"
+          fi
+          # Seal Info.plist and Resources properly so macOS does not report "damaged".
+          codesign --force --deep --sign - --timestamp=none "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          # Skip binary patching so the sealed signature stays intact inside the DMG.
+          node web/node_modules/@tauri-apps/cli/tauri.js bundle --target ${{ matrix.rust_target }} --bundles dmg --no-sign --no-binary-patching
 
-      - name: Collect macOS artifacts
+      - name: Collect & verify macOS artifacts
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-artifacts
-          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           BUNDLE_DIR="src-tauri/target/${{ matrix.rust_target }}/release/bundle"
           if [ ! -d "$BUNDLE_DIR" ]; then
             BUNDLE_DIR="src-tauri/target/release/bundle"
           fi
-          find "$BUNDLE_DIR/dmg" -maxdepth 1 -type f -name "*.dmg" -exec cp -v {} release-artifacts/ \;
-          if [ -d "$BUNDLE_DIR/macos/Vyuha.app" ]; then
-            tar -C "$BUNDLE_DIR/macos" -czf "release-artifacts/Vyuha_${VERSION}_${{ matrix.label }}.app.tar.gz" Vyuha.app
+          DMG_SRC=$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -type f -name "*.dmg" | head -n 1)
+          if [ -z "$DMG_SRC" ]; then
+            echo "No DMG found!"
+            exit 1
           fi
+          cp -v "$DMG_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.dmg"
+          if [ -d "$BUNDLE_DIR/macos/Vyuha.app" ]; then
+            tar -C "$BUNDLE_DIR/macos" -czf "release-artifacts/vyuha-${{ matrix.slug }}.app.tar.gz" Vyuha.app
+          fi
+          # Verify signature of the .app actually shipped inside the DMG.
+          MNT=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "release-artifacts/vyuha-${{ matrix.slug }}.dmg" >/dev/null
+          trap 'hdiutil detach "$MNT" >/dev/null 2>&1 || true; rmdir "$MNT" 2>/dev/null || true' EXIT
+          codesign --verify --deep --strict --verbose=2 "$MNT/Vyuha.app"
           ls -lh release-artifacts/
 
       - name: Upload ${{ matrix.label }} artifacts

@@ -47,9 +47,11 @@ jobs:
       matrix:
         include:
           - label: Windows-x64
+            slug: win-x64
             os: windows-latest
             rust_target: x86_64-pc-windows-msvc
           - label: Windows-arm64
+            slug: win-arm64
             os: windows-11-arm
             rust_target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
@@ -91,7 +93,10 @@ jobs:
           if [ ! -d "$BUNDLE_DIR" ]; then
             BUNDLE_DIR="src-tauri/target/release/bundle"
           fi
-          find "$BUNDLE_DIR" -maxdepth 2 -type f \( -name "*.exe" -o -name "*.msi" \) -exec cp -v {} release-artifacts/ \;
+          EXE_SRC=$(find "$BUNDLE_DIR" -maxdepth 2 -type f -name "*.exe" | head -n 1 || true)
+          MSI_SRC=$(find "$BUNDLE_DIR" -maxdepth 2 -type f -name "*.msi" | head -n 1 || true)
+          [ -n "$EXE_SRC" ] && cp -v "$EXE_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.exe"
+          [ -n "$MSI_SRC" ] && cp -v "$MSI_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.msi"
           ls -lh release-artifacts/
 
       - name: Upload ${{ matrix.label }} artifacts

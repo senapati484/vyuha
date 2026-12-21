@@ -1,10 +1,10 @@
 # Vyuha v0.1.0 — Distribution Manifest
 
-All release installers and standalone engine binaries for **Vyuha `0.1.0`**, built from commit `3394c92` via GitHub Actions run [`50738423306`](https://github.com/senapati484/vyuha/actions/runs/50738423306) (`15 / 15` passing).
+All release installers and standalone engine binaries for **Vyuha `0.1.0`**. Because this folder already carries the version (`v0.1.0`), installer filenames omit the version number.
 
-> **Binary storage note:** Large installer binaries inside `distribution/v0.1.0/` are gitignored to keep repository clones fast and lightweight. Fetch them locally anytime with:
+> **Binary storage note:** Large installer binaries inside `distribution/v0.1.0/` are gitignored to keep repository clones fast and lightweight. Fetch them locally anytime from a GitHub Actions run with:
 > ```bash
-> make dist-fetch RUN_ID=50738423306
+> make dist-fetch RUN_ID=<run-id>
 > ```
 > Or download them directly from [GitHub Releases](https://github.com/senapati484/vyuha/releases) once tag `v0.1.0` is published.
 
@@ -12,16 +12,18 @@ All release installers and standalone engine binaries for **Vyuha `0.1.0`**, bui
 
 | Platform | Architecture | Files | Install Notes |
 | --- | --- | --- | --- |
-| **macOS** | Apple Silicon (`arm64`) | `Vyuha_0.1.0_aarch64.dmg`, `Vyuha_0.1.0_macOS-arm64.app.tar.gz` | Open `.dmg` and drag **Vyuha** to **Applications**. First launch (unsigned): right-click → **Open**, or run `xattr -cr /Applications/Vyuha.app`. |
-| **macOS** | Intel (`x64`) | `Vyuha_0.1.0_x64.dmg`, `Vyuha_0.1.0_macOS-x64.app.tar.gz` | Same as above. |
-| **Windows** | `x64` | `Vyuha_0.1.0_x64-setup.exe`, `Vyuha_0.1.0_x64_en-US.msi` | Run `.exe` (NSIS, current-user) or `.msi` (WiX). SmartScreen: **More info → Run anyway** until signed. |
-| **Windows** | `ARM64` | `Vyuha_0.1.0_arm64-setup.exe`, `Vyuha_0.1.0_arm64_en-US.msi` | Native ARM64 build for Windows on ARM devices. |
-| **Linux** | `x64` | `Vyuha_0.1.0_amd64.AppImage`, `Vyuha_0.1.0_amd64.deb`, `Vyuha-0.1.0-1.x86_64.rpm` | `chmod +x *.AppImage && ./Vyuha_*.AppImage`, or `sudo apt install ./*.deb`, or `sudo dnf install ./*.rpm`. |
-| **Linux** | `ARM64` | `Vyuha_0.1.0_arm64.deb`, `Vyuha-0.1.0-1.aarch64.rpm` | Native `aarch64` Linux packages. |
-| **Android** | Universal (4 ABIs) | `Vyuha_0.1.0_android-unsigned.apk` | Unsigned until keystore secrets are configured; re-sign for device install. *(AAB build step runs on `build-android.yml` / `v*` tag releases.)* |
-| **iOS** | `arm64` | `Vyuha_0.1.0_iOS-unsigned.ipa` | Unsigned device bundle; sideload via **AltStore** / **Sideloadly**. |
-| **UCI Engine** | All 6 desktop targets | `vyuha-engine_0.1.0_{macOS,Windows,Linux}-{arm64,x64}.{tar.gz,zip}` | Standalone CLI UCI engine (Gen-2 NNUE + Lazy SMP). Add to CuteChess, En Croissant, Nibbler, or Arena. |
-| **Web (Static)** | Any browser | `Vyuha_0.1.0_web-static.zip` | Serve statically (e.g., `npx serve .` or Firebase Hosting). |
+| **macOS** | Apple Silicon (`arm64`) | `vyuha-mac-arm64.dmg`, `vyuha-mac-arm64.app.tar.gz` | Open `.dmg` and drag **Vyuha** to **Applications**. Ad-hoc sealed (`codesign --verify --deep --strict` clean); first launch: right-click → **Open**, or run `xattr -cr /Applications/Vyuha.app`. |
+| **macOS** | Intel (`x64`) | `vyuha-mac-x64.dmg`, `vyuha-mac-x64.app.tar.gz` | Same as above. |
+| **Windows** | `x64` | `vyuha-win-x64.exe`, `vyuha-win-x64.msi` | Run `.exe` (NSIS, current-user) or `.msi` (WiX). SmartScreen: **More info → Run anyway** until Authenticode-signed. |
+| **Windows** | `ARM64` | `vyuha-win-arm64.exe`, `vyuha-win-arm64.msi` | Native ARM64 build for Windows on ARM devices. |
+| **Linux** | `x64` | `vyuha-linux-x64.AppImage`, `vyuha-linux-x64.deb`, `vyuha-linux-x64.rpm` | `chmod +x vyuha-linux-x64.AppImage && ./vyuha-linux-x64.AppImage`, or `sudo apt install ./vyuha-linux-x64.deb`, or `sudo dnf install ./vyuha-linux-x64.rpm`. |
+| **Linux** | `ARM64` | `vyuha-linux-arm64.deb`, `vyuha-linux-arm64.rpm` | Native `aarch64` Linux packages. |
+| **Android** | Universal (4 ABIs) | `vyuha.apk`, `vyuha.aab` | `zipalign`'d + `v1/v2/v3` signed with Vyuha adaptive + monochrome launcher icons. Enable **Install unknown apps** to sideload `vyuha.apk`. Set `ANDROID_KEYSTORE_*` GitHub Secrets for persistent upgrade keys. |
+| **iOS** | `arm64` | `vyuha.ipa` | Unsigned device bundle with RGB Vyuha icons; sideload via **AltStore** / **Sideloadly**. |
+| **UCI Engine** | All 6 desktop targets | `vyuha-engine-{mac,win,linux}-{arm64,x64}.{tar.gz,zip}` | Standalone CLI UCI engine (Gen-2 NNUE + Lazy SMP). Add to CuteChess, En Croissant, Nibbler, or Arena. |
+| **Web (Static)** | Any browser | `vyuha-web.zip` | Serve statically (e.g., `npx serve .` or Firebase Hosting). |
+
+> **Online multiplayer in CI builds:** Add the 8 `NEXT_PUBLIC_FIREBASE_*` keys as GitHub Repository Secrets so CI-built installers include Firebase Auth & Realtime Database credentials.
 
 ## Verify Checksums
 
