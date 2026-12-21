@@ -1,0 +1,167 @@
+name: Build Android (.apk + .aab)
+
+on:
+  workflow_call:
+    inputs:
+      build_aab:
+        type: boolean
+        default: true
+      retention_days:
+        type: number
+        default: 30
+    secrets:
+      NEXT_PUBLIC_FIREBASE_API_KEY:
+        required: false
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:
+        required: false
+      NEXT_PUBLIC_FIREBASE_DATABASE_URL:
+        required: false
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:
+        required: false
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_APP_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID:
+        required: false
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+  workflow_dispatch:
+    inputs:
+      build_aab:
+        description: "Also build Google Play App Bundle (.aab)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+  NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+  NEXT_PUBLIC_FIREBASE_DATABASE_URL: ${{ secrets.NEXT_PUBLIC_FIREBASE_DATABASE_URL }}
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+  NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+  NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
+  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID }}
+
+jobs:
+  android:
+    name: Android (APK + AAB)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: sdkmanager "ndk;27.1.12297006"
+
+      - name: Setup Rust stable with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: android-all-abis
+
+      - name: Install frontend dependencies
+        run: npm --prefix web ci
+
+      - name: Initialize Tauri Android project
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
+        run: |
+          if [ ! -d src-tauri/gen/android ]; then
+            node web/node_modules/@tauri-apps/cli/tauri.js android init --ci
+          fi
+          if [ -f src-tauri/gen/android/gradlew ]; then
+            chmod +x src-tauri/gen/android/gradlew
+          fi
+
+      - name: Build Android universal APK
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
+        run: node web/node_modules/@tauri-apps/cli/tauri.js android build --apk
+
+      - name: Build Android App Bundle (AAB)
+        if: inputs.build_aab != false
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
+        run: node web/node_modules/@tauri-apps/cli/tauri.js android build --aab
+
+      - name: Collect & optionally sign Android artifacts
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          APK_SRC=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$APK_SRC" ]; then
+            echo "No APK found!"
+            exit 1
+          fi
+
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/vyuha-release.jks"
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+            OUT_APK="release-artifacts/Vyuha_${VERSION}_android-signed.apk"
+            "$APKSIGNER" sign \
+              --ks "$RUNNER_TEMP/vyuha-release.jks" \
+              --ks-pass "pass:$KEYSTORE_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:${KEY_PASS:-$KEYSTORE_PASS}" \
+              --out "$OUT_APK" \
+              "$APK_SRC"
+            rm -f "$RUNNER_TEMP/vyuha-release.jks"
+          else
+            echo "::warning::Android keystore secrets not set; uploading unsigned release APK."
+            cp -v "$APK_SRC" "release-artifacts/Vyuha_${VERSION}_android-unsigned.apk"
+          fi
+
+          AAB_SRC=$(find src-tauri/gen/android/app/build/outputs/bundle -name "*.aab" 2>/dev/null | head -n 1 || true)
+          if [ -n "$AAB_SRC" ]; then
+            cp -v "$AAB_SRC" "release-artifacts/Vyuha_${VERSION}_android.aab"
+          fi
+          ls -lh release-artifacts/
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyuha-Android
+          path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days || 30 }}

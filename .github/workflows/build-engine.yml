@@ -1,0 +1,156 @@
+name: Build UCI Engine & Web Bundle
+
+on:
+  workflow_call:
+    inputs:
+      retention_days:
+        type: number
+        default: 30
+    secrets:
+      NEXT_PUBLIC_FIREBASE_API_KEY:
+        required: false
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:
+        required: false
+      NEXT_PUBLIC_FIREBASE_DATABASE_URL:
+        required: false
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:
+        required: false
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_APP_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+  NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+  NEXT_PUBLIC_FIREBASE_DATABASE_URL: ${{ secrets.NEXT_PUBLIC_FIREBASE_DATABASE_URL }}
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+  NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+  NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
+  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID }}
+
+jobs:
+  uci-engine:
+    name: UCI Engine (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS-arm64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - label: macOS-x64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - label: Windows-x64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            archive: zip
+          - label: Windows-arm64
+            os: windows-11-arm
+            rust_target: aarch64-pc-windows-msvc
+            ext: ".exe"
+            archive: zip
+          - label: Linux-x64
+            os: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - label: Linux-arm64
+            os: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "engine -> target"
+          key: engine-${{ matrix.label }}
+
+      - name: Build standalone Vyuha UCI binary
+        working-directory: engine
+        run: cargo build --release --bin vyuha --target ${{ matrix.rust_target }}
+
+      - name: Package UCI binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts pkg
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          BIN_NAME="vyuha${{ matrix.ext }}"
+          cp "engine/target/${{ matrix.rust_target }}/release/${BIN_NAME}" "pkg/${BIN_NAME}"
+          cp LICENSE README.md pkg/
+          BASE="vyuha-engine_${VERSION}_${{ matrix.label }}"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (cd pkg && 7z a "../release-artifacts/${BASE}.zip" *)
+          else
+            tar -C pkg -czf "release-artifacts/${BASE}.tar.gz" .
+          fi
+          ls -lh release-artifacts/
+
+      - name: Upload UCI binary (${{ matrix.label }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyuha-engine-${{ matrix.label }}
+          path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days || 30 }}
+
+  web-bundle:
+    name: Web Static Export (.zip)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install & build static export
+        working-directory: web
+        run: npm ci && npm run build
+
+      - name: Package web static export
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          (cd web/out && zip -r "../../release-artifacts/Vyuha_${VERSION}_web-static.zip" .)
+          ls -lh release-artifacts/
+
+      - name: Upload web static bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyuha-Web-Static
+          path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days || 30 }}

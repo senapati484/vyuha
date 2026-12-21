@@ -1,0 +1,103 @@
+name: Build Windows (.exe + .msi)
+
+on:
+  workflow_call:
+    inputs:
+      retention_days:
+        type: number
+        default: 30
+    secrets:
+      NEXT_PUBLIC_FIREBASE_API_KEY:
+        required: false
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:
+        required: false
+      NEXT_PUBLIC_FIREBASE_DATABASE_URL:
+        required: false
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:
+        required: false
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_APP_ID:
+        required: false
+      NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+  NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY }}
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+  NEXT_PUBLIC_FIREBASE_DATABASE_URL: ${{ secrets.NEXT_PUBLIC_FIREBASE_DATABASE_URL }}
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+  NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET }}
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+  NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
+  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID }}
+
+jobs:
+  windows:
+    name: Windows (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows-x64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+          - label: Windows-arm64
+            os: windows-11-arm
+            rust_target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: ${{ matrix.label }}
+
+      - name: Install frontend dependencies
+        run: npm --prefix web ci
+
+      - name: Build Windows NSIS (.exe) & WiX (.msi) (${{ matrix.label }})
+        shell: bash
+        run: node web/node_modules/@tauri-apps/cli/tauri.js build --target ${{ matrix.rust_target }} --bundles nsis,msi
+
+      - name: Collect Windows artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          BUNDLE_DIR="src-tauri/target/${{ matrix.rust_target }}/release/bundle"
+          if [ ! -d "$BUNDLE_DIR" ]; then
+            BUNDLE_DIR="src-tauri/target/release/bundle"
+          fi
+          find "$BUNDLE_DIR" -maxdepth 2 -type f \( -name "*.exe" -o -name "*.msi" \) -exec cp -v {} release-artifacts/ \;
+          ls -lh release-artifacts/
+
+      - name: Upload ${{ matrix.label }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyuha-${{ matrix.label }}
+          path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days || 30 }}
