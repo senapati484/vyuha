@@ -81,40 +81,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          XCODEPROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
-          if [ -z "$XCODEPROJ" ]; then
-            echo "No .xcodeproj generated in src-tauri/gen/apple"
-            exit 1
-          fi
-          SCHEME=$(xcodebuild -project "$XCODEPROJ" -list -json | python3 -c "import sys,json; s=json.load(sys.stdin)['project']['schemes']; print(next((x for x in s if 'iOS' in x), s[0]))")
-          echo "Using Xcode project: $XCODEPROJ (scheme: $SCHEME)"
-
-          # Build Rust iOS release library & unsigned Xcode app bundle (ready for sideloading via AltStore/Sideloadly).
-          mkdir -p "$RUNNER_TEMP/ios-derived" release-artifacts/Payload
-          xcodebuild build \
-            -project "$XCODEPROJ" \
-            -scheme "$SCHEME" \
-            -configuration release \
-            -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath "$RUNNER_TEMP/ios-derived" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM=""
-
-          APP_PATH=$(find "$RUNNER_TEMP/ios-derived/Build/Products/release-iphoneos" -maxdepth 1 -name "*.app" | head -n 1)
-          if [ -z "$APP_PATH" ]; then
-            APP_PATH=$(find "$RUNNER_TEMP/ios-derived" -type d -name "*.app" | head -n 1)
-          fi
-          if [ -z "$APP_PATH" ]; then
-            echo "No built .app found!"
-            exit 1
-          fi
+          node web/node_modules/@tauri-apps/cli/tauri.js ios build --target aarch64 --no-sign --ci
 
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          cp -R "$APP_PATH" release-artifacts/Payload/
-          (cd release-artifacts && zip -qr "Vyuha_${VERSION}_iOS-unsigned.ipa" Payload && rm -rf Payload)
+          mkdir -p release-artifacts
+
+          # Prefer Tauri's generated .ipa if present; otherwise wrap the built .app into an unsigned .ipa.
+          IPA_SRC=$(find src-tauri/gen/apple/build -name "*.ipa" 2>/dev/null | head -n 1 || true)
+          if [ -n "$IPA_SRC" ]; then
+            cp -v "$IPA_SRC" "release-artifacts/Vyuha_${VERSION}_iOS-unsigned.ipa"
+          else
+            APP_PATH=$(find src-tauri/gen/apple/build -type d -name "*.app" 2>/dev/null | head -n 1 || true)
+            if [ -z "$APP_PATH" ]; then
+              echo "No built .ipa or .app found under src-tauri/gen/apple/build!"
+              find src-tauri/gen/apple -maxdepth 5 2>/dev/null || true
+              exit 1
+            fi
+            mkdir -p release-artifacts/Payload
+            cp -R "$APP_PATH" release-artifacts/Payload/
+            (cd release-artifacts && zip -qr "Vyuha_${VERSION}_iOS-unsigned.ipa" Payload && rm -rf Payload)
+          fi
           ls -lh release-artifacts/
 
       - name: Upload iOS artifacts
