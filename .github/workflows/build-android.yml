@@ -77,6 +77,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Cache Gradle & Maven dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
       - name: Install Android SDK packages & NDK 27
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"

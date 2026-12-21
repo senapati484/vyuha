@@ -2,24 +2,26 @@
   <img src="src-tauri/app-icon.svg" alt="Vyuha emblem" width="96" height="96" />
   <h1>Vyuha (व्यूह)</h1>
   <p>
-    <strong>A from-scratch MIT-licensed Rust chess engine, 48-bot ladder &amp; classical champion coach, and cross-platform chess app for Web, macOS, Windows, Linux &amp; Android.</strong>
+    <strong>An open-source, from-scratch MIT-licensed Rust chess engine (NNUE + Lazy SMP), 48-bot ladder &amp; classical champion coach, and cross-platform chess app for Web, macOS, Windows, Linux, Android &amp; iOS.</strong>
   </p>
 
   <p>
     <a href="https://github.com/senapati484/vyuha/actions/workflows/ci.yml"><img src="https://github.com/senapati484/vyuha/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <a href="https://github.com/senapati484/vyuha/actions/workflows/tauri-release.yml"><img src="https://github.com/senapati484/vyuha/actions/workflows/tauri-release.yml/badge.svg" alt="Cross-Platform Release" /></a>
+    <a href="https://github.com/senapati484/vyuha/actions/workflows/tauri-release.yml"><img src="https://github.com/senapati484/vyuha/actions/workflows/tauri-release.yml/badge.svg" alt="All-OS Builds" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981.svg" alt="License: MIT" /></a>
-    <img src="https://img.shields.io/badge/engine-Rust%202021-f97316.svg" alt="Rust" />
-    <img src="https://img.shields.io/badge/desktop%20%26%20mobile-Tauri%20v2-0ea5e9.svg" alt="Tauri v2" />
-    <img src="https://img.shields.io/badge/wasm-SIMD128%20125KB-8b5cf6.svg" alt="WASM SIMD128" />
+    <img src="https://img.shields.io/badge/version-0.1.0-0d7a5f.svg" alt="Version 0.1.0" />
+    <img src="https://img.shields.io/badge/engine-NNUE%20%2B%20Lazy%20SMP-f97316.svg" alt="NNUE + Lazy SMP" />
+    <img src="https://img.shields.io/badge/wasm-SIMD128%20586KB-8b5cf6.svg" alt="WASM SIMD128" />
   </p>
 
   <p>
-    <a href="https://vyuha-fd566.web.app"><strong>Play Live in Browser</strong></a>
+    <a href="https://vyuha-fd566.web.app"><strong>Play Live</strong></a>
     ·
-    <a href="docs/ARCHITECTURE.md"><strong>Architecture Manual</strong></a>
+    <a href="https://github.com/senapati484/vyuha/releases"><strong>Downloads (v0.1.0)</strong></a>
     ·
-    <a href="docs/LADDER.md"><strong>Bot Calibration</strong></a>
+    <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a>
+    ·
+    <a href="DESIGN.md"><strong>Design System</strong></a>
     ·
     <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
   </p>
@@ -27,144 +29,101 @@
 
 ---
 
-*Vyuha* (व्यूह) is Sanskrit for a **strategic battle formation**. Built completely from scratch under the **MIT License** with zero GPL/AGPL dependencies and zero proprietary chess-site assets.
+*Vyuha* (व्यूह) is Sanskrit for a **strategic battle formation**. Built completely from scratch under the **MIT License** — zero GPL/AGPL dependencies, zero external NNUE weights, and zero proprietary chess-site assets.
 
 ## Highlights
 
-- **Pure Rust chess engine (`engine/`):** Bitboards, fancy magic move generation, Zobrist hashing, PVS + TT + SEE + Aspiration + NMP + RFP + Razoring + IIR + Futility + LMP + LMR, tapered HCE, mistake model, MultiPV softmax sampling, and self-play NNUE datagen pipeline.
-- **Native speed everywhere (`src-tauri/` + `vyuha-wasm`):** Runs on a dedicated native Rust thread inside Tauri v2 apps (**macOS, Windows, Linux, Android**) and automatically falls back to a single-threaded **`125 KB` SIMD128 WebAssembly** Web Worker in browsers.
-- **48 playable bots &amp; 8 classical World Champion coaches:** Calibrated/interpolated Elo ladder (250–2800 Elo) plus 8 pre-1962 legends (*Capablanca, Alekhine, Lasker, Morphy, Nimzowitsch, Steinitz, Rubinstein, Vera Menchik*) with opening repertoires, live move grading, take-back hints, and Enhanced Web Speech / optional Kokoro neural TTS.
-- **Explainable chess (`generate_trace`):** Every move can return a verified `ReasoningTrace` with before/after tapered HCE term deltas, threats, plan labels, and top candidate lines.
-- **Online multiplayer &amp; social (Firebase Spark `$0/month`):** Google Sign-In (browser popup, desktop `127.0.0.1` loopback OAuth server, Android `vyuha://auth` deep link), Quick Match, invite rooms, friends, direct messages, live Elo ratings, and complete bot + player match history.
-- **Responsive board &amp; craft UI (`web/`):** Next.js 16 static export with original SVG pieces + permissive community sets, procedural wood/marble/glass/linen/carbon/stone/parchment finishes, top-layer smooth piece flight overlay, keyboard/pointer evaluation scrubber, safe-area mobile 5-tab navigation, and dark/light themes.
+- **NNUE + Lazy SMP Rust engine (`engine/`):** Bitboards, fancy magic move generation, Zobrist hashing, PVS + lockless XOR-keyed TT (`Threads` 1–64), SEE, ProbCut, singular/double/multi-cut/negative extensions, improving-aware LMR/RFP/LMP, dual correction history, capture/continuation history, and a **`(768 → 256) × 2 → 1` SCReLU NNUE** (`386 KB`) with lazy `AccDelta` updates and `aarch64` NEON / `x86_64` AVX2 / `wasm32` `simd128` kernels.
+- **Explainable chess (`generate_trace`):** Tapered HCE (`evaluate_breakdown`) stays permanently compiled alongside NNUE to power verified `"Why?"` reasoning traces, threat detection, and positional term deltas.
+- **Native speed everywhere (`src-tauri/` + `vyuha-wasm`):** Runs multi-threaded native Rust inside Tauri v2 desktop apps (**macOS, Windows, Linux**), single-threaded native Rust on **Android &amp; iOS**, and a **`586 KB` SIMD128 WebAssembly** worker in browsers (with embedded NNUE).
+- **48 playable bots &amp; 8 classical World Champion coaches:** Calibrated/interpolated Elo ladder (250–2800 Elo) plus 8 pre-1962 legends (*Capablanca, Alekhine, Lasker, Morphy, Nimzowitsch, Steinitz, Rubinstein, Vera Menchik*) with opening repertoires, signature middlegame style selection, live move grading, take-back hints, and Enhanced Web Speech / optional Kokoro neural TTS.
+- **Online multiplayer &amp; social (Firebase Spark `$0/month`):** Persistent Google Sign-In (browser popup, desktop `127.0.0.1` loopback OAuth + `0600` session storage, Android `vyuha://auth` deep link), Quick Match, invite rooms, friends, DMs, Elo ratings, **32 achievements**, and full bot + player game history.
+- **Scorebook Ledger UI &amp; rich customization ([DESIGN.md](DESIGN.md)):** Hairline-ruled `Moves / Why? / Review` panel, **16 permissive piece sets** (original + MIT/MIT-0/CC0/Apache 2.0), **24 board themes**, **14 procedural surface textures**, dark/light themed native window chrome, and smooth top-layer piece flight animations.
 
-## Architecture Overview
+## Verified Engine Progression (`v0.1.0`)
 
-```mermaid
-flowchart TB
-    CORE["vyuha-core\nBitboards, Fancy Magic,\nZobrist, Perft"]
-    SEARCH["vyuha-search\nPVS, TT, SEE, LMR, HCE+NNUE,\nMistake Model, Reasoning Trace"]
-    UCI["vyuha-uci\nNative UCI, Bench, Datagen"]
-    WASM["vyuha-wasm\nSingle-thread SIMD128 (125 KB)"]
-    TAURI["src-tauri (Tauri v2)\nNative Engine Thread IPC +\nLoopback OAuth + Deep Links"]
-    WEB["web/ (Next.js 16 Static Export)\nResponsive Board, 48 Bots, Coach,\nGame Review, Firebase Sync"]
-    FB["Firebase Spark ($0/mo)\nGoogle Auth, RTDB Multiplayer,\nHosting (auth-bridge.html)"]
-    TOOLS["tools/\nfastchess SPRT, calibrate.py,\nbullet (--features metal/cuda)"]
+| Phase | `bench 8` (1t) | Paired `fastchess` vs Previous |
+| --- | --- | --- |
+| Original HCE baseline | `1,294,928` nodes · `223 ms` (`5.81M NPS`) | — *(~2738 Elo est. vs Stockfish levels)* |
+| Phase A (`improving` + corr/cap/cont hist) | `772,495` nodes · `148 ms` (`5.22M NPS`) | **`+65.92 ± 55.89 Elo`** (`99.16% LOS`) |
+| Phase A.2 (ProbCut + Singular Ext) | `804,128` nodes · `159 ms` (`5.06M NPS`) | **`+13.03 ± 54.88 Elo`** (`68.08% LOS`) |
+| Phase B (Gen-1 NNUE-5M + Lazy + NEON) | `598,706` nodes · `132 ms` (`4.54M NPS`) | **`+126.97 ± 74.38 Elo`** (`99.99% LOS`) |
+| Phase B.2 (**Gen-2 NNUE-5M, default**) | `618,036` nodes · `140 ms` (`4.41M NPS`) | **`+56.96 ± 63.04 Elo`** (`96.60% LOS`) vs Gen-1 |
+| Phase C (**Lockless TT + Lazy SMP 4t**) | depth 10 startpos in `21 ms` | **`+214.85 ± 87.23 Elo`** (`100.00% LOS`) vs 1t |
 
-    CORE --> SEARCH
-    SEARCH --> UCI
-    SEARCH --> WASM
-    SEARCH --> TAURI
-    UCI <--> TOOLS
-    WASM --> WEB
-    TAURI <--> WEB
-    WEB <--> FB
-```
+- **Perft:** `startpos perft(5)+perft(6)` = `123.9M` nodes in `0.354s` (`~350M NPS` on Apple M2).
+- **Legality parity:** `100%` agreement (`50` games / `8,823` plies) via `tools/parity_test.mjs`.
 
-For full sequence diagrams, crate internals, IPC protocols, database security rules, and troubleshooting, read **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+## Downloads &amp; `distribution/v0.1.0/`
 
-## Verified Benchmarks
+All **15 platform artifacts** are built automatically on every push to `main` via modular GitHub Actions workflows (`.github/workflows/build-*.yml`) and packaged under **`distribution/v0.1.0/`** locally (`make dist-fetch RUN_ID=<id>`) or attached to [GitHub Releases](https://github.com/senapati484/vyuha/releases) on `v*` tags:
 
-| Metric | Result | Hardware / Notes |
-|---|---:|---|
-| `startpos perft(5)+perft(6)` | **123.9M nodes in `0.354s`** | Apple M2 (`~350M NPS`), 7 classic suites passing |
-| Deterministic `bench 8` | **1.29M nodes (`265 ms`, `4.89M NPS`)** | Apple M2 release build; 20/20 mate-in-2 pass |
-| Tapered HCE (`eval::hce`) | **`81.6 ns/call`** | Exact mirror symmetry across 120+ positions |
-| Engine strength (HCE, pre-NNUE) | **`~2738 Elo` est.** | `8–0` vs SF `1320`, `5–1` vs SF `2000`, `7–1` vs SF `2400` |
-| WASM bundle (`vyuha-wasm`) | **`125 KB`** | Single-threaded SIMD128, zero COOP/COEP headers |
-| `chess.js` vs WASM parity | **100% (`8,823` plies)** | 50 random games verified via `tools/parity_test.mjs` |
-| Self-play datagen | **`9,973` quiet pos/s** | 4 M2 Air threads, 32-byte `bulletformat` records |
+| Platform | Target | Installer / Archive |
+| --- | --- | --- |
+| **macOS (Apple Silicon)** | `aarch64-apple-darwin` | `.dmg`, `.app.tar.gz` |
+| **macOS (Intel)** | `x86_64-apple-darwin` | `.dmg`, `.app.tar.gz` |
+| **Windows (x64)** | `x86_64-pc-windows-msvc` | `.exe` (NSIS), `.msi` (WiX) |
+| **Windows (ARM64)** | `aarch64-pc-windows-msvc` | `.exe` (NSIS), `.msi` (WiX) |
+| **Linux (x64)** | `x86_64-unknown-linux-gnu` | `.AppImage`, `.deb`, `.rpm` |
+| **Linux (ARM64)** | `aarch64-unknown-linux-gnu` | `.deb`, `.rpm` |
+| **Android** | Universal (4 ABIs) | `.apk` (unsigned unless keystore secrets set), `.aab` |
+| **iOS** | `aarch64-apple-ios` | `.ipa` (unsigned; sideload via AltStore / Sideloadly) |
+| **UCI Engine (CLI)** | All 6 desktop targets | `vyuha-engine_0.1.0_<os>.{tar.gz,zip}` |
+| **Web (Static)** | Browser / self-host | `Vyuha_0.1.0_web-static.zip` |
+
+> Binary installers are gitignored under `distribution/v*/` (except `README.md` and `SHA256SUMS.txt`) so cloning stays fast; download binaries from GitHub Releases or run `make dist-fetch RUN_ID=<run-id>`.
 
 ## Repository Structure
 
 ```text
 vyuha/
-├── engine/                     # Pure Rust chess engine workspace (zero external deps in core/search)
+├── engine/                     # Pure Rust chess engine workspace (NNUE default + HCE trace)
 │   └── crates/
 │       ├── vyuha-core/         # Bitboards, fancy magic sliders, Zobrist hashing, perft
-│       ├── vyuha-search/       # Search, tapered HCE, NNUE hook, mistake model, ReasoningTrace
+│       ├── vyuha-search/       # PVS, lockless TT, Lazy SMP, lazy NNUE, HCE, ReasoningTrace
 │       ├── vyuha-uci/          # Native CLI / UCI protocol / bench / datagen binary
-│       └── vyuha-wasm/         # wasm-bindgen interface for browser Web Worker
-├── src-tauri/                  # Tauri v2 native shell (macOS, Windows, Linux, Android)
-│   ├── src/engine.rs           # Dedicated native Rust engine thread + atomic cancellation
-│   ├── src/auth.rs             # Desktop 127.0.0.1 loopback OAuth callback server
-│   ├── capabilities/           # Minimal scoped Tauri v2 permissions
-│   └── icons/                  # Generated .icns, .ico, desktop PNG, Android & iOS icons
-├── web/                        # Single static Next.js 16 + React 19 + Tailwind 4 UI
-│   ├── public/auth-bridge.html # Firebase Hosting Google Sign-In bridge (desktop + Android)
-│   ├── public/workers/         # WASM engine worker + optional Kokoro neural TTS worker
-│   └── src/                    # Board, MoveFlightOverlay, Coach, Bots, Profile, Online services
-├── tools/                      # SPRT, Stockfish gauntlet, ladder calibration, parity & NNUE
-├── docs/                       # Technical manual, ADRs, RTDB schema, ladder & licenses
-├── .github/workflows/          # ci.yml (PR gate) & tauri-release.yml (all-platform installers)
-├── database.rules.json         # Hardened Firebase Realtime Database security rules
-├── firebase.json               # Firebase RTDB & Hosting config (Spark free tier)
-└── Makefile                    # Unified developer commands
+│       └── vyuha-wasm/         # wasm-bindgen interface for browser Web Worker (586 KB)
+├── src-tauri/                  # Tauri v2 native shell (macOS, Windows, Linux, Android, iOS)
+├── web/                        # Static Next.js 16 + React 19 + Tailwind 4 UI & 16 piece sets
+├── tools/                      # fastchess SPRT, gauntlet, calibrate.py, parity & bullet trainer
+├── distribution/v0.1.0/        # Release manifest, checksums & locally fetched installers
+├── docs/                       # ARCHITECTURE.md, ADR.md, LADDER.md, LICENSES.md, TESTING.md
+├── .github/workflows/          # ci.yml + modular per-OS build-*.yml + tauri-release.yml
+├── DESIGN.md                   # Anti-slop Scorebook Ledger design system contract
+└── Makefile                    # Unified dev, test, clippy, wasm, tauri & dist-fetch commands
 ```
-
-## Platforms & Installers
-
-Automated builds run in [tauri-release.yml](.github/workflows/tauri-release.yml) on every `v*` tag push or manual workflow run:
-
-| Platform | Target | Output Format(s) | Engine Backend | Google Auth Flow |
-|---|---|---|---|---|
-| **Web** | Browser | Static SPA (`web/out/`) | WASM SIMD128 Worker | `signInWithPopup` |
-| **macOS (Apple Silicon)** | `aarch64-apple-darwin` | `.dmg`, `.app` | Native Rust IPC | `127.0.0.1` loopback |
-| **macOS (Intel)** | `x86_64-apple-darwin` | `.dmg`, `.app` | Native Rust IPC | `127.0.0.1` loopback |
-| **Windows (x64)** | `x86_64-pc-windows-msvc` | `.exe` (NSIS), `.msi` | Native Rust IPC | `127.0.0.1` loopback |
-| **Linux (x64)** | `x86_64-unknown-linux-gnu` | `.AppImage`, `.deb`, `.rpm` | Native Rust IPC | `127.0.0.1` loopback |
-| **Android** | All 4 ABIs (`arm64-v8a`, etc.) | `.apk`, `.aab` | Native Rust IPC | `vyuha://auth` deep link |
 
 ## Quick Start
 
-### 1. Web App (Browser)
 ```bash
-cp .env.example web/.env.local   # Add your Firebase Web config for online features
-npm --prefix web install
-make web                         # http://localhost:3000
-```
+# Web app (http://localhost:3000)
+cp .env.example web/.env.local   # Optional: Firebase Web config for online features
+npm --prefix web install && make web
 
-### 2. Native Desktop App (Tauri v2)
-```bash
-make tauri-dev                   # Live-reload dev window + native Rust engine
-make tauri-build                 # Release .app and .dmg (macOS) / native installer
-```
+# Native desktop app (macOS / Windows / Linux)
+make tauri-dev
+make tauri-build
 
-### 3. Android APK
-```bash
-# Requires Android SDK, NDK 27.1.12297006, and JDK 21
-make tauri-android
-```
+# Engine CLI, tests, clippy & WASM
+make test-release && make clippy
+make build && make bench
+make wasm && node tools/parity_test.mjs
 
-### 4. Engine CLI, Tests, Benchmarks & Calibration
-```bash
-make test-release                # Run all Rust workspace tests
-make build && make bench         # Build native UCI binary & run deterministic bench 8
-make wasm                        # Rebuild 125 KB SIMD128 WebAssembly module
-node tools/parity_test.mjs       # 50-game chess.js vs WASM legality parity test
-
-# Native UCI engine
+# Standalone UCI engine (GUI compatible: CuteChess, En Croissant, Nibbler, Arena)
 ./engine/target/release/vyuha
 
-# SPRT match (fastchess) & Stockfish gauntlet
-./tools/sprt.sh <dev_binary> <base_binary>
-./tools/gauntlet.sh engine/target/release/vyuha 2000 20
-
-# Re-calibrate bot ladder
-python3 tools/calibrate.py --games 200 --tc 5+0.05
+# Populate distribution/v0.1.0/ from a GitHub Actions run
+make dist-fetch RUN_ID=50738423306
 ```
 
-### 5. Optional: Self-Play NNUE Training
-See [tools/train/README.md](tools/train/README.md) for generating binary positions (`vyuha datagen`) and training `(768 → 256) × 2 → 1` SCReLU weights from scratch using `jw1912/bullet`.
+## Documentation
 
-## Documentation Reading Paths
-
-- **New contributor:** [CONTRIBUTING.md](CONTRIBUTING.md) → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) → [docs/TESTING.md](docs/TESTING.md)
-- **Engine developer:** [docs/ARCHITECTURE.md#3-chess-engine-workspace-engine](docs/ARCHITECTURE.md#3-chess-engine-workspace-engine) → [docs/ADR.md](docs/ADR.md) → [docs/LADDER.md](docs/LADDER.md)
-- **App / mobile developer:** [docs/ARCHITECTURE.md#4-native-shell-src-tauri](docs/ARCHITECTURE.md#4-native-shell-src-tauri) → [docs/FIREBASE_RTDB_SCHEMA.md](docs/FIREBASE_RTDB_SCHEMA.md)
-- **Security & licensing:** [SECURITY.md](SECURITY.md) → [docs/LICENSES.md](docs/LICENSES.md) → [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- **Release history & live state:** [CHANGELOG.md](CHANGELOG.md) → [STATE.md](STATE.md)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Crate internals, IPC protocols & diagrams
+- [DESIGN.md](DESIGN.md) — Color budget, typography & anti-slop UI rules
+- [docs/LICENSES.md](docs/LICENSES.md) — Full dependency, weight & asset license registry
+- [tools/train/README.md](tools/train/README.md) — Training NNUE weights from scratch with `bullet`
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ## License
 
-Licensed under the [MIT License](LICENSE). All bundled piece sets, opening tables, avatars, and dependencies are strictly permissive (MIT, BSD-2-Clause, Apache 2.0, ISC, CC0-1.0); see [docs/LICENSES.md](docs/LICENSES.md).
+Licensed under the [MIT License](LICENSE). All bundled code, trained NNUE weights, piece sets, opening tables, avatars, and textures are strictly permissive; see [docs/LICENSES.md](docs/LICENSES.md).

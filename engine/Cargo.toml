@@ -12,6 +12,8 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Sayan Senapati"]
+repository = "https://github.com/senapati484/vyuha"
+homepage = "https://vyuha-fd566.web.app"
 description = "Vyuha — a from-scratch Rust chess engine, human-style Elo bot ladder, and explainable move reasoning system."
 
 [profile.release]

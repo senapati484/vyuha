@@ -47,3 +47,8 @@ src-tauri/gen/apple/
 
 # Firebase CLI deploy cache
 .firebase/
+
+# Downloaded platform installer binaries (keep README.md & SHA256SUMS.txt tracked; binaries live on GitHub Releases)
+distribution/v*/**
+!distribution/v*/README.md
+!distribution/v*/SHA256SUMS.txt
