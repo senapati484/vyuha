@@ -1,7 +1,7 @@
 "use client";
 
 // Three original SVG chess piece sets crafted specifically for Vyuha (zero third-party art).
-// MIT licensed. Sets:
+// GPL-3.0-or-later licensed. Sets:
 //  - "chaturanga": sculpted & smoothly shaded classic-modern Vyuha pieces
 //  - "ivory": ultra-crisp flat studio silhouettes
 //  - "gilded": warm brass & obsidian metallic sheen

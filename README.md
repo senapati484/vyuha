@@ -2,13 +2,13 @@
   <img src="src-tauri/app-icon.svg" alt="Vyuha emblem" width="96" height="96" />
   <h1>Vyuha (व्यूह)</h1>
   <p>
-    <strong>An open-source, from-scratch MIT-licensed Rust chess engine (NNUE + Lazy SMP), 48-bot ladder &amp; classical champion coach, and cross-platform chess app for Web, macOS, Windows, Linux, Android &amp; iOS.</strong>
+    <strong>An open-source, from-scratch GPL-3.0+ Rust chess engine (NNUE + Lazy SMP), 48-bot ladder &amp; classical champion coach, and cross-platform chess app for Web, macOS, Windows, Linux, Android &amp; iOS.</strong>
   </p>
 
   <p>
     <a href="https://github.com/senapati484/vyuha/actions/workflows/ci.yml"><img src="https://github.com/senapati484/vyuha/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://github.com/senapati484/vyuha/actions/workflows/tauri-release.yml"><img src="https://github.com/senapati484/vyuha/actions/workflows/tauri-release.yml/badge.svg" alt="All-OS Builds" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981.svg" alt="License: MIT" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-2563eb.svg" alt="License: GPL-3.0-or-later" /></a>
     <img src="https://img.shields.io/badge/version-0.1.0-0d7a5f.svg" alt="Version 0.1.0" />
     <img src="https://img.shields.io/badge/engine-NNUE%20%2B%20Lazy%20SMP-f97316.svg" alt="NNUE + Lazy SMP" />
     <img src="https://img.shields.io/badge/wasm-SIMD128%20586KB-8b5cf6.svg" alt="WASM SIMD128" />
@@ -29,7 +29,7 @@
 
 ---
 
-*Vyuha* (व्यूह) is Sanskrit for a **strategic battle formation**. Built completely from scratch under the **MIT License** — zero GPL/AGPL dependencies, zero external NNUE weights, and zero proprietary chess-site assets.
+*Vyuha* (व्यूह) is Sanskrit for a **strategic battle formation**. Built completely from scratch under the **GNU GPL v3.0 or later (`GPL-3.0-or-later`)** — zero external NNUE weights, zero proprietary chess-site assets, and strong copyleft ensuring derivative builds stay open source.
 
 ## Highlights
 
@@ -38,7 +38,7 @@
 - **Native speed everywhere (`src-tauri/` + `vyuha-wasm`):** Runs multi-threaded native Rust inside Tauri v2 desktop apps (**macOS, Windows, Linux**), single-threaded native Rust on **Android &amp; iOS**, and a **`586 KB` SIMD128 WebAssembly** worker in browsers (with embedded NNUE).
 - **48 playable bots &amp; 8 classical World Champion coaches:** Calibrated/interpolated Elo ladder (250–2800 Elo) plus 8 pre-1962 legends (*Capablanca, Alekhine, Lasker, Morphy, Nimzowitsch, Steinitz, Rubinstein, Vera Menchik*) with opening repertoires, signature middlegame style selection, live move grading, take-back hints, and Enhanced Web Speech / optional Kokoro neural TTS.
 - **Online multiplayer &amp; social (Firebase Spark `$0/month`):** Persistent Google Sign-In (browser popup, desktop `127.0.0.1` loopback OAuth + `0600` session storage, Android `vyuha://auth` deep link), Quick Match, invite rooms, friends, DMs, Elo ratings, **32 achievements**, and full bot + player game history.
-- **Scorebook Ledger UI &amp; rich customization ([DESIGN.md](DESIGN.md)):** Hairline-ruled `Moves / Why? / Review` panel, **16 permissive piece sets** (original + MIT/MIT-0/CC0/Apache 2.0), **24 board themes**, **14 procedural surface textures**, dark/light themed native window chrome, and smooth top-layer piece flight animations.
+- **Scorebook Ledger UI &amp; rich customization ([DESIGN.md](DESIGN.md)):** Hairline-ruled `Moves / Why? / Review` panel, **16 open-licensed piece sets** (first-party + MIT/MIT-0/CC0/Apache 2.0), **24 board themes**, **14 procedural surface textures**, dark/light themed native window chrome, and smooth top-layer piece flight animations.
 
 ## Verified Engine Progression (`v0.1.0`)
 
@@ -126,4 +126,4 @@ make dist-fetch RUN_ID=50738423306
 
 ## License
 
-Licensed under the [MIT License](LICENSE). All bundled code, trained NNUE weights, piece sets, opening tables, avatars, and textures are strictly permissive; see [docs/LICENSES.md](docs/LICENSES.md).
+Licensed under the [GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE). Third-party bundled dependencies, piece sets, opening tables, and tools retain their respective compatible open-source licenses; see [docs/LICENSES.md](docs/LICENSES.md).

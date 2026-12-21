@@ -1,11 +1,11 @@
 # Contributing to Vyuha
 
-Thank you for contributing to **Vyuha (व्यूह)**! Whether you are strengthening the Rust search, refining the Coach/UI experience, improving Tauri packaging, or adding documentation, this guide keeps everything clean, fast, and MIT-compliant.
+Thank you for contributing to **Vyuha (व्यूह)**! Whether you are strengthening the Rust search, refining the Coach/UI experience, improving Tauri packaging, or adding documentation, this guide keeps everything clean, fast, and GPL-3.0-or-later compliant.
 
 ## Licensing & Asset Rules (Strictly Enforced)
 
-- All first-party code is licensed under the **MIT License**.
-- **No GPL, AGPL, or CC-BY-NC** libraries, engine code, opening books, piece SVGs, or audio files.
+- All first-party code and original assets are licensed under **`GPL-3.0-or-later`** (GNU General Public License v3.0 or later).
+- **No AGPL, CC-BY-NC, or proprietary/non-commercial** libraries, engine code, opening books, piece SVGs, or audio files. Only GPL-3.0-compatible licenses (e.g., `MIT`, `MIT-0`, `CC0`, `BSD`, `ISC`, `Apache-2.0`, `CC BY 4.0`, `GPL-2.0+`, `GPL-3.0+`) are permitted.
 - **No copied proprietary assets**, trademarks, or unauthorized living-player names/likenesses/voice clones (coaches use pre-1962 historical World Champions and legends).
 - Log every new external dependency, piece set, or asset in [docs/LICENSES.md](docs/LICENSES.md) before opening a PR.
 

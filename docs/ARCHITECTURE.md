@@ -21,7 +21,7 @@
 
 ## 1. Executive Summary &amp; Audience Reading Paths
 
-**Vyuha (व्यूह)** is an MIT-licensed, standard FIDE chess engine and cross-platform chess application engineered from scratch. Its defining architectural principle is **one core engine + one static UI shipped across every platform**:
+**Vyuha (व्यूह)** is a **`GPL-3.0-or-later`** licensed, standard FIDE chess engine and cross-platform chess application engineered from scratch. Its defining architectural principle is **one core engine + one static UI shipped across every platform**:
 
 - **Zero-dependency pure Rust core (`vyuha-core` + `vyuha-search`)** compiles cleanly to native desktop (`arm64`/`x64`), native Android (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`), and single-threaded SIMD128 WebAssembly (`wasm32-unknown-unknown`).
 - **One static Next.js 16 frontend (`web/out/`)** powers both the hosted web app and the embedded WebView inside Tauri v2 (`.dmg`, `.exe`, `.msi`, `.AppImage`, `.deb`, `.rpm`, `.apk`, `.aab`).
@@ -243,7 +243,7 @@ All cloud features run on **Firebase Spark (`$0/month`)**. See the full node-by-
 - **Firebase RTDB rules (`database.rules.json`):** Zero `.contains(auth.uid)` substring checks; immutable invite metadata on claim; finished games locked except rematch fields; all queries indexed.
 - **OAuth safety:** Desktop loopback binds strictly to `127.0.0.1:0` with a 128-bit single-use CSRF `state`. `auth-bridge.html` strictly allowlists `^http://127\.0\.0\.1:\d{1,5}/callback$` and `vyuha://auth`.
 - **Tauri hardening:** Minimal scoped capabilities + explicit CSP restricting connections to Firebase endpoints, jsDelivr/HuggingFace (optional neural TTS), and Tauri IPC.
-- **IP &amp; License hygiene:** MIT first-party code; zero GPL/AGPL/CC-BY-NC assets; zero living-GM NIL/trademark usage (historical pre-1962 World Champions only). Full registry: [LICENSES.md](LICENSES.md).
+- **IP &amp; License hygiene:** `GPL-3.0-or-later` first-party code; GPL-3.0-compatible third-party dependencies only; zero AGPL/CC-BY-NC/proprietary assets; zero living-GM NIL/trademark usage (historical pre-1962 World Champions only). Full registry: [LICENSES.md](LICENSES.md).
 
 ---
 

@@ -1,5 +1,5 @@
 // Original Web Audio API synthesized acoustic chess SFX (filtered wood knock + body).
-// Zero external audio files, MIT/CC0 clean.
+// Zero external audio files, GPL-3.0-or-later.
 
 let ctx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;

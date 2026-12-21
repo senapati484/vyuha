@@ -78,22 +78,13 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix web ci
 
-      - name: Build, ad-hoc seal & bundle macOS .dmg (${{ matrix.label }})
+      - name: Build macOS .app & .dmg (${{ matrix.label }})
         shell: bash
         run: |
           set -euo pipefail
-          node web/node_modules/@tauri-apps/cli/tauri.js build --target ${{ matrix.rust_target }} --bundles app --no-sign
-          APP_PATH="src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/Vyuha.app"
-          if [ ! -d "$APP_PATH" ]; then
-            APP_PATH="src-tauri/target/release/bundle/macos/Vyuha.app"
-          fi
-          # Seal Info.plist and Resources properly so macOS does not report "damaged".
-          codesign --force --deep --sign - --timestamp=none "$APP_PATH"
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-          # Skip binary patching so the sealed signature stays intact inside the DMG.
-          node web/node_modules/@tauri-apps/cli/tauri.js bundle --target ${{ matrix.rust_target }} --bundles dmg --no-sign --no-binary-patching
+          node web/node_modules/@tauri-apps/cli/tauri.js build --target ${{ matrix.rust_target }} --bundles dmg --no-sign
 
-      - name: Collect & verify macOS artifacts
+      - name: Ad-hoc seal Vyuha.app inside .dmg, package tarball & verify
         shell: bash
         run: |
           set -euo pipefail
@@ -107,15 +98,27 @@ jobs:
             echo "No DMG found!"
             exit 1
           fi
-          cp -v "$DMG_SRC" "release-artifacts/vyuha-${{ matrix.slug }}.dmg"
-          if [ -d "$BUNDLE_DIR/macos/Vyuha.app" ]; then
-            tar -C "$BUNDLE_DIR/macos" -czf "release-artifacts/vyuha-${{ matrix.slug }}.app.tar.gz" Vyuha.app
-          fi
-          # Verify signature of the .app actually shipped inside the DMG.
+          OUT_DMG="release-artifacts/vyuha-${{ matrix.slug }}.dmg"
+          OUT_TAR="release-artifacts/vyuha-${{ matrix.slug }}.app.tar.gz"
+          RW_DMG="$RUNNER_TEMP/vyuha-${{ matrix.slug }}-rw.dmg"
           MNT=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "release-artifacts/vyuha-${{ matrix.slug }}.dmg" >/dev/null
-          trap 'hdiutil detach "$MNT" >/dev/null 2>&1 || true; rmdir "$MNT" 2>/dev/null || true' EXIT
+          trap 'hdiutil detach "$MNT" >/dev/null 2>&1 || true; rm -rf "$MNT" "$RW_DMG" 2>/dev/null || true' EXIT
+
+          # Preserve Tauri's styled DMG background/layout while sealing Info.plist & Resources.
+          hdiutil convert "$DMG_SRC" -format UDRW -o "$RW_DMG" >/dev/null
+          hdiutil attach -readwrite -noverify -noautoopen -nobrowse -mountpoint "$MNT" "$RW_DMG" >/dev/null
+          codesign --force --deep --sign - --timestamp=none "$MNT/Vyuha.app"
           codesign --verify --deep --strict --verbose=2 "$MNT/Vyuha.app"
+          tar -C "$MNT" -czf "$OUT_TAR" Vyuha.app
+          hdiutil detach "$MNT" >/dev/null
+
+          hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$OUT_DMG" >/dev/null
+          rm -f "$RW_DMG"
+
+          # Re-mount final DMG read-only and hard-fail if signature verification fails.
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$OUT_DMG" >/dev/null
+          codesign --verify --deep --strict --verbose=2 "$MNT/Vyuha.app"
+          hdiutil detach "$MNT" >/dev/null
           ls -lh release-artifacts/
 
       - name: Upload ${{ matrix.label }} artifacts

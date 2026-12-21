@@ -324,9 +324,9 @@ export interface PieceSetMeta {
 }
 
 export const PIECE_SETS: PieceSetMeta[] = [
-  { id: "chaturanga", label: "Vyuha", tagline: "Sculpted & shaded original", license: "MIT" },
-  { id: "ivory", label: "Studio", tagline: "Crisp flat vector original", license: "MIT" },
-  { id: "gilded", label: "Bronze", tagline: "Warm metallic sheen original", license: "MIT" },
+  { id: "chaturanga", label: "Vyuha", tagline: "Sculpted & shaded original", license: "GPL-3.0+" },
+  { id: "ivory", label: "Studio", tagline: "Crisp flat vector original", license: "GPL-3.0+" },
+  { id: "gilded", label: "Bronze", tagline: "Warm metallic sheen original", license: "GPL-3.0+" },
   { id: "chessnut", label: "Chessnut", tagline: "Balanced tournament classic", license: "Apache 2.0" },
   { id: "sahne", label: "Sahne", tagline: "Soft curved modern Staunton", license: "MIT-0" },
   { id: "meridian", label: "Meridian 1952", tagline: "Shaded vintage print style", license: "CC0" },

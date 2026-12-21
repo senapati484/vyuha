@@ -10,9 +10,9 @@ Every significant engineering choice for Vyuha is recorded here.
 - **Rationale:** Matches the reference playbooks, enables direct calibration against Stockfish (`UCI_Elo`), `fastchess` SPRT verification, standard opening books, and `chess.js` parity checks.
 
 ## ADR-002: Language, Workspace & License
-- **Status:** Accepted (Phase 0)
-- **Decision:** Rust (edition 2021) workspace with 4 crates (`vyuha-core`, `vyuha-search`, `vyuha-uci`, `vyuha-wasm`) under the **MIT License**. Zero GPL dependencies anywhere in the engine or web UI.
-- **Rationale:** Memory safety with C-like speed, clean native + `wasm32-unknown-unknown` dual compilation, and permissive distribution. Keeping 4 crates (`eval/` inside `vyuha-search`) avoids unnecessary crate boilerplate while keeping module boundaries crisp.
+- **Status:** Accepted (Phase 0); license amended to **`GPL-3.0-or-later`** (2026-12-21)
+- **Decision:** Rust (edition 2021) workspace with 4 crates (`vyuha-core`, `vyuha-search`, `vyuha-uci`, `vyuha-wasm`). Originally scaffolded under MIT; relicensed to **`GPL-3.0-or-later`** (matching Stockfish) so distributed derivatives remain open source.
+- **Rationale:** Memory safety with C-like speed, clean native + `wasm32-unknown-unknown` dual compilation, strong copyleft protection for community contributions, and full compatibility with every bundled MIT/MIT-0/CC0/Apache-2.0/BSD/ISC dependency. Keeping 4 crates (`eval/` inside `vyuha-search`) avoids unnecessary crate boilerplate while keeping module boundaries crisp.
 
 ## ADR-003: Board Representation & Move Generation
 - **Status:** Accepted (Phase 0)
