@@ -63,6 +63,8 @@ jobs:
 
   engine-and-web:
     name: UCI Engine & Web
+    # Stagger after iOS so the 2 macOS UCI builds never start their 15m queue clock behind desktop/iOS builds.
+    needs: [ios]
     uses: ./.github/workflows/build-engine.yml
     secrets: inherit
 
