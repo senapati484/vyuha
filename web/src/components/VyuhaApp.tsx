@@ -102,7 +102,6 @@ import {
 import {
   LADDER_BOTS,
   ReasoningTrace,
-  SearchInfoMsg,
   StrengthConfig,
   WorkerResponse,
 } from "@/engine/protocol";
@@ -259,12 +258,55 @@ function findCheckSquare(chess: Chess): string | null {
   return null;
 }
 
-function formatScore(score: number, mate: number | null, sideToMove: "w" | "b"): string {
-  if (mate !== null) {
-    const whiteMate = sideToMove === "w" ? mate : -mate;
-    return whiteMate > 0 ? `M${whiteMate}` : `-M${Math.abs(whiteMate)}`;
+interface LiveEvalSnapshot {
+  ply: number;
+  fen: string;
+  whiteCp: number;
+  mateWhite: number | null;
+  depth: number;
+  nps: number;
+  pvSan: string[];
+  source: "live" | "hint" | "eval";
+}
+
+function toWhiteEval(
+  score: number,
+  mate: number | null,
+  sideToMove: "w" | "b"
+): { whiteCp: number; mateWhite: number | null } {
+  return {
+    whiteCp: sideToMove === "w" ? score : -score,
+    mateWhite: mate !== null ? (sideToMove === "w" ? mate : -mate) : null,
+  };
+}
+
+function pvToSan(fen: string, pvUci: string[], maxPlies = 5): string[] {
+  if (!pvUci.length) return [];
+  const out: string[] = [];
+  try {
+    const replay = new Chess(fen);
+    for (const u of pvUci.slice(0, maxPlies)) {
+      if (!u || u.length < 4 || u === "0000") break;
+      const m = replay.move({
+        from: u.slice(0, 2),
+        to: u.slice(2, 4),
+        promotion: u.length > 4 ? u[4] : undefined,
+      });
+      if (!m) break;
+      out.push(m.san);
+    }
+  } catch {
+    return [];
   }
-  const whiteCp = sideToMove === "w" ? score : -score;
+  return out;
+}
+
+function formatScore(score: number, mate: number | null, sideToMove: "w" | "b"): string {
+  const { whiteCp, mateWhite } = toWhiteEval(score, mate, sideToMove);
+  if (mateWhite !== null) {
+    return mateWhite > 0 ? `M${mateWhite}` : `-M${Math.abs(mateWhite)}`;
+  }
+  if (Math.abs(whiteCp) < 5) return "0.00";
   const pawns = (whiteCp / 100).toFixed(2);
   return whiteCp > 0 ? `+${pawns}` : pawns;
 }
@@ -380,7 +422,7 @@ export function VyuhaApp() {
   const [gameResult, setGameResult] = useState<string | null>(null);
   const [showResultBanner, setShowResultBanner] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [liveInfo, setLiveInfo] = useState<SearchInfoMsg | null>(null);
+  const [evalByPly, setEvalByPly] = useState<Record<number, LiveEvalSnapshot>>({});
   const [hintArrow, setHintArrow] = useState<Arrow | null>(null);
 
   const [showNewGame, setShowNewGame] = useState(false);
@@ -416,7 +458,13 @@ export function VyuhaApp() {
 
   const workerRef = useRef<EngineClient | null>(null);
   const reqIdRef = useRef(0);
-  const reqPurposeRef = useRef<"bot" | "hint" | "review" | "coach_after">("bot");
+  const reqPurposeRef = useRef<"bot" | "hint" | "review" | "coach_after" | "eval">("bot");
+  const reqTurnRef = useRef<"w" | "b">("w");
+  const reqPlyRef = useRef<number>(0);
+  const reqFenRef = useRef<string>("");
+  const evalByPlyRef = useRef<Record<number, LiveEvalSnapshot>>({});
+  const botSpeechPlyRef = useRef<number | null>(null);
+  const evalTimerRef = useRef<number | null>(null);
   const reviewStateRef = useRef<{
     active: boolean;
     plyIdx: number;
@@ -645,25 +693,51 @@ export function VyuhaApp() {
 
   const evalBarData = useMemo(() => {
     if (viewedTerminal) {
-      return { whiteCp: viewedTerminal.whiteCp, mateWhite: null, terminalLabel: viewedTerminal.label };
+      return {
+        whiteCp: viewedTerminal.whiteCp,
+        mateWhite: null as number | null,
+        terminalLabel: viewedTerminal.label,
+        hasEval: true,
+        depth: null as number | null,
+        nps: 0,
+        pvSan: [] as string[],
+      };
     }
     if (currentPlyReview) {
       return {
         whiteCp: currentPlyReview.evalAfterWhiteCp,
         mateWhite: currentPlyReview.mateWhite,
-        terminalLabel: null,
+        terminalLabel: null as string | null,
+        hasEval: true,
+        depth: null as number | null,
+        nps: 0,
+        pvSan: currentPlyReview.bestUci
+          ? pvToSan(fens[Math.max(0, viewPly - 1)] ?? viewedFen, [currentPlyReview.bestUci], 1)
+          : [],
       };
     }
-    if (isAtLatest && liveInfo) {
-      const stmWhite = chessNow.turn() === "w";
+    const cached = evalByPly[viewPly];
+    if (cached && cached.fen === viewedFen) {
       return {
-        whiteCp: stmWhite ? liveInfo.score : -liveInfo.score,
-        mateWhite: liveInfo.mate !== null ? (stmWhite ? liveInfo.mate : -liveInfo.mate) : null,
-        terminalLabel: null,
+        whiteCp: cached.whiteCp,
+        mateWhite: cached.mateWhite,
+        terminalLabel: null as string | null,
+        hasEval: true,
+        depth: cached.depth,
+        nps: cached.nps,
+        pvSan: cached.pvSan,
       };
     }
-    return { whiteCp: 0, mateWhite: null, terminalLabel: null };
-  }, [viewedTerminal, currentPlyReview, isAtLatest, liveInfo, chessNow]);
+    return {
+      whiteCp: 0,
+      mateWhite: null as number | null,
+      terminalLabel: null as string | null,
+      hasEval: false,
+      depth: null as number | null,
+      nps: 0,
+      pvSan: [] as string[],
+    };
+  }, [viewedTerminal, currentPlyReview, evalByPly, viewPly, viewedFen, fens]);
 
   const persistFinishedGame = useCallback(
     (resultText: string, movesUci: string[], movesSan: string[], fenStart: string) => {
@@ -858,6 +932,7 @@ export function VyuhaApp() {
             : "bot_won"
           : "draw";
         setBotSpeech(pickBotLine(bot.elo, endMoment, nextUci.length));
+        botSpeechPlyRef.current = null;
         persistRef.current(resultText, nextUci, nextSan, startFen);
         if (coachModeActiveRef.current) {
           speakCoach(
@@ -870,23 +945,40 @@ export function VyuhaApp() {
       } else if (c.inCheck()) {
         setAnnouncement(`${res.san}, check.`);
         setBotSpeech(pickBotLine(bot.elo, isBot ? "bot_check" : "player_check", nextUci.length));
+        botSpeechPlyRef.current = nextUci.length;
         emitSound("check");
       } else if (res.promotion) {
         setAnnouncement(`${res.san}, promotion.`);
         setBotSpeech(pickBotLine(bot.elo, "promote", nextUci.length));
+        botSpeechPlyRef.current = nextUci.length;
         emitSound("promote");
       } else if (res.flags.includes("k") || res.flags.includes("q")) {
         setAnnouncement(res.san);
         setBotSpeech(pickBotLine(bot.elo, "castle", nextUci.length));
+        botSpeechPlyRef.current = nextUci.length;
         emitSound("castle");
       } else if (res.captured) {
         setAnnouncement(res.san);
         if (res.captured === "q" || res.captured === "r") {
           setBotSpeech(pickBotLine(bot.elo, isBot ? "bot_capture_big" : "player_capture_big", nextUci.length));
+          botSpeechPlyRef.current = nextUci.length;
+        } else if (
+          botSpeechPlyRef.current !== null &&
+          nextUci.length - botSpeechPlyRef.current >= 2
+        ) {
+          setBotSpeech(null);
+          botSpeechPlyRef.current = null;
         }
         emitSound("capture");
       } else {
         setAnnouncement(res.san);
+        if (
+          botSpeechPlyRef.current !== null &&
+          nextUci.length - botSpeechPlyRef.current >= 2
+        ) {
+          setBotSpeech(null);
+          botSpeechPlyRef.current = null;
+        }
         emitSound("move");
       }
 
@@ -966,8 +1058,29 @@ export function VyuhaApp() {
         coachEvalRef.current = null;
         reviewStateRef.current = null;
       } else if (msg.type === "info") {
-        if (msg.reqId === reqIdRef.current && reqPurposeRef.current !== "review") {
-          setLiveInfo(msg);
+        const purpose = reqPurposeRef.current;
+        if (msg.reqId === reqIdRef.current && purpose !== "review") {
+          const curAdaptive = adaptiveRef.current;
+          const activeBotElo = curAdaptive.enabled ? curAdaptive.currentElo : botRef.current.elo;
+          const skipNoisyBotInfo = purpose === "bot" && activeBotElo < 1100;
+          if (!skipNoisyBotInfo && reqFenRef.current) {
+            const { whiteCp, mateWhite } = toWhiteEval(msg.score, msg.mate, reqTurnRef.current);
+            const snap: LiveEvalSnapshot = {
+              ply: reqPlyRef.current,
+              fen: reqFenRef.current,
+              whiteCp,
+              mateWhite,
+              depth: msg.depth,
+              nps: msg.nps,
+              pvSan: pvToSan(reqFenRef.current, msg.pv, 5),
+              source: purpose === "hint" ? "hint" : purpose === "eval" ? "eval" : "live",
+            };
+            const prevSnap = evalByPlyRef.current[snap.ply];
+            if (!prevSnap || prevSnap.fen !== snap.fen || snap.depth >= prevSnap.depth) {
+              evalByPlyRef.current = { ...evalByPlyRef.current, [snap.ply]: snap };
+              setEvalByPly(evalByPlyRef.current);
+            }
+          }
         }
       } else if (msg.type === "trace") {
         if (msg.reqId === traceReqIdRef.current) {
@@ -979,6 +1092,16 @@ export function VyuhaApp() {
             coachEvalRef.current.beforeTrace = msg.trace;
             reqIdRef.current += 1;
             reqPurposeRef.current = "coach_after";
+            try {
+              const afterBoard = new Chess(coachEvalRef.current.fenAfter);
+              reqTurnRef.current = afterBoard.turn();
+              reqFenRef.current = coachEvalRef.current.fenAfter;
+              reqPlyRef.current = coachEvalRef.current.ply;
+            } catch {
+              reqTurnRef.current = coachEvalRef.current.ply % 2 === 0 ? "w" : "b";
+              reqFenRef.current = coachEvalRef.current.fenAfter;
+              reqPlyRef.current = coachEvalRef.current.ply;
+            }
             worker.postMessage({
               type: "go",
               reqId: reqIdRef.current,
@@ -1002,17 +1125,55 @@ export function VyuhaApp() {
         setThinking(false);
       } else if (msg.type === "bestmove") {
         if (msg.reqId !== reqIdRef.current) return;
+        const purposeAtDone = reqPurposeRef.current;
+        if (purposeAtDone === "eval") {
+          if (reqFenRef.current) {
+            const { whiteCp, mateWhite } = toWhiteEval(msg.score, msg.mate, reqTurnRef.current);
+            const prevSnap = evalByPlyRef.current[reqPlyRef.current];
+            const snap: LiveEvalSnapshot = {
+              ply: reqPlyRef.current,
+              fen: reqFenRef.current,
+              whiteCp,
+              mateWhite,
+              depth: msg.depth,
+              nps: prevSnap?.fen === reqFenRef.current ? prevSnap.nps : 0,
+              pvSan: pvToSan(reqFenRef.current, msg.pv, 5),
+              source: "eval",
+            };
+            if (!prevSnap || prevSnap.fen !== snap.fen || snap.depth >= prevSnap.depth) {
+              evalByPlyRef.current = { ...evalByPlyRef.current, [snap.ply]: snap };
+              setEvalByPly(evalByPlyRef.current);
+            }
+          }
+          return;
+        }
         setThinking(false);
         const bm = msg.bestMove;
 
         // Live Coach post-move evaluation: grade user move, offer Take Back on mistakes/blunders.
-        if (reqPurposeRef.current === "coach_after" && coachModeActiveRef.current) {
+        if (purposeAtDone === "coach_after" && coachModeActiveRef.current) {
           reqPurposeRef.current = "bot";
           const pending = coachEvalRef.current;
           coachEvalRef.current = null;
           if (!pending) {
             setCoachEvalPending(false);
             return;
+          }
+          if (reqFenRef.current) {
+            const { whiteCp, mateWhite } = toWhiteEval(msg.score, msg.mate, reqTurnRef.current);
+            const prevSnap = evalByPlyRef.current[pending.ply];
+            const snap: LiveEvalSnapshot = {
+              ply: pending.ply,
+              fen: pending.fenAfter,
+              whiteCp,
+              mateWhite,
+              depth: msg.depth,
+              nps: prevSnap?.fen === pending.fenAfter ? prevSnap.nps : 0,
+              pvSan: pvToSan(pending.fenAfter, msg.pv, 5),
+              source: "eval",
+            };
+            evalByPlyRef.current = { ...evalByPlyRef.current, [snap.ply]: snap };
+            setEvalByPly(evalByPlyRef.current);
           }
           const afterTraceShim: ReasoningTrace = {
             bestMove: bm && bm !== "0000" ? bm : "",
@@ -1200,6 +1361,22 @@ export function VyuhaApp() {
           const to = bm.slice(2, 4);
           setHintArrow({ from, to, color: "#10b981" });
           const curFen = fensRef.current[fensRef.current.length - 1] ?? "startpos";
+          if (reqFenRef.current) {
+            const { whiteCp, mateWhite } = toWhiteEval(msg.score, msg.mate, reqTurnRef.current);
+            const prevSnap = evalByPlyRef.current[reqPlyRef.current];
+            const snap: LiveEvalSnapshot = {
+              ply: reqPlyRef.current,
+              fen: reqFenRef.current,
+              whiteCp,
+              mateWhite,
+              depth: msg.depth,
+              nps: prevSnap?.fen === reqFenRef.current ? prevSnap.nps : 0,
+              pvSan: pvToSan(reqFenRef.current, msg.pv, 5),
+              source: "hint",
+            };
+            evalByPlyRef.current = { ...evalByPlyRef.current, [snap.ply]: snap };
+            setEvalByPly(evalByPlyRef.current);
+          }
           const sanHint = uciToSan(curFen, bm) ?? bm;
           flashToast(`Hint: ${sanHint}`);
           if (coachModeActiveRef.current) {
@@ -1353,6 +1530,9 @@ export function VyuhaApp() {
 
     reqIdRef.current += 1;
     reqPurposeRef.current = "bot";
+    reqTurnRef.current = chessNow.turn();
+    reqPlyRef.current = uciMoves.length;
+    reqFenRef.current = chessNow.fen();
     setThinking(true);
     const activeKnobs = curAdaptive.enabled ? knobsForAdaptiveElo(activeElo) : bot;
     worker.postMessage({
@@ -1383,6 +1563,63 @@ export function VyuhaApp() {
     selectedCoach.id,
     coachEvalPending,
     coachPendingTakeback,
+  ]);
+
+  // Silent background evaluation for the viewed position (keeps EvalBar accurate even after weak-bot moves or stepping through history).
+  useEffect(() => {
+    if (evalTimerRef.current !== null) {
+      window.clearTimeout(evalTimerRef.current);
+      evalTimerRef.current = null;
+    }
+    if (isOnlineFairPlayLock || !engineReady || thinking || coachEvalPending) return;
+    if (reviewStateRef.current?.active || currentPlyReview || chessViewed.isGameOver()) return;
+    // Let the bot-turn trigger run immediately without competing for the engine worker.
+    if (!isOnlineMode && isAtLatest && isGameActive && chessNow.turn() !== playerColor) return;
+    if (evalByPlyRef.current[viewPly]?.fen === viewedFen && evalByPlyRef.current[viewPly].depth >= 5) {
+      return;
+    }
+    const worker = workerRef.current;
+    if (!worker) return;
+    evalTimerRef.current = window.setTimeout(() => {
+      evalTimerRef.current = null;
+      if (reviewStateRef.current?.active || thinking || coachEvalPending) return;
+      reqIdRef.current += 1;
+      reqPurposeRef.current = "eval";
+      reqTurnRef.current = chessViewed.turn();
+      reqPlyRef.current = viewPly;
+      reqFenRef.current = viewedFen;
+      worker.postMessage({
+        type: "go",
+        reqId: reqIdRef.current,
+        fen: isAtLatest ? startFen : viewedFen,
+        moves: isAtLatest ? uciMoves : [],
+        maxDepth: 7,
+        maxNodes: 30000,
+        thinkMs: 140,
+      });
+    }, 110);
+    return () => {
+      if (evalTimerRef.current !== null) {
+        window.clearTimeout(evalTimerRef.current);
+        evalTimerRef.current = null;
+      }
+    };
+  }, [
+    isOnlineFairPlayLock,
+    isOnlineMode,
+    engineReady,
+    thinking,
+    coachEvalPending,
+    currentPlyReview,
+    chessViewed,
+    chessNow,
+    playerColor,
+    isAtLatest,
+    isGameActive,
+    viewPly,
+    viewedFen,
+    startFen,
+    uciMoves,
   ]);
 
   // Firebase Auth & User Profile subscription.
@@ -1519,6 +1756,10 @@ export function VyuhaApp() {
       window.clearTimeout(premoveTimerRef.current);
       premoveTimerRef.current = null;
     }
+    if (evalTimerRef.current !== null) {
+      window.clearTimeout(evalTimerRef.current);
+      evalTimerRef.current = null;
+    }
     reqIdRef.current += 1;
     traceReqIdRef.current += 1;
     tracePurposeRef.current = "why";
@@ -1556,7 +1797,9 @@ export function VyuhaApp() {
     setFens([new Chess().fen()]);
     setViewPly(0);
     setGameResult(null);
-    setLiveInfo(null);
+    evalByPlyRef.current = {};
+    setEvalByPly({});
+    botSpeechPlyRef.current = null;
     setHintArrow(null);
     setTrace(null);
     setTraceLoading(false);
@@ -1584,7 +1827,9 @@ export function VyuhaApp() {
       setOnlineRatingDelta(null);
       setGameResult(null);
       setShowResultBanner(false);
-      setLiveInfo(null);
+      evalByPlyRef.current = {};
+      setEvalByPly({});
+      botSpeechPlyRef.current = null;
       setHintArrow(null);
       setTrace(null);
       setTraceLoading(false);
@@ -1860,7 +2105,9 @@ export function VyuhaApp() {
       setShowResultBanner(false);
       setPremove(null);
       setBotSpeech(pickBotLine(chosenBot.elo, "start", Math.floor(Date.now() / 1000)));
-      setLiveInfo(null);
+      botSpeechPlyRef.current = null;
+      evalByPlyRef.current = {};
+      setEvalByPly({});
       setHintArrow(null);
       setTrace(null);
       setTraceLoading(false);
@@ -1976,6 +2223,13 @@ export function VyuhaApp() {
     setShowResultBanner(false);
     setHintArrow(null);
     setReview(null);
+    const pruned: Record<number, LiveEvalSnapshot> = {};
+    for (const [k, v] of Object.entries(evalByPlyRef.current)) {
+      const n = Number(k);
+      if (n <= nextLen) pruned[n] = v;
+    }
+    evalByPlyRef.current = pruned;
+    setEvalByPly(pruned);
     setCoachPendingTakeback(false);
     setCoachEvalPending(false);
     setCoachFeedback(null);
@@ -1992,6 +2246,9 @@ export function VyuhaApp() {
     assistsUsedRef.current.hints += 1;
     reqIdRef.current += 1;
     reqPurposeRef.current = "hint";
+    reqTurnRef.current = chessNow.turn();
+    reqPlyRef.current = uciMoves.length;
+    reqFenRef.current = chessNow.fen();
     setThinking(true);
     workerRef.current.postMessage({
       type: "go",
@@ -2287,7 +2544,9 @@ export function VyuhaApp() {
       setViewPly(f.length - 1);
       setGameResult(g.result);
       setShowResultBanner(false);
-      setLiveInfo(null);
+      evalByPlyRef.current = {};
+      setEvalByPly({});
+      botSpeechPlyRef.current = null;
       setHintArrow(null);
       setTrace(null);
       setTraceLoading(false);
@@ -2447,7 +2706,9 @@ export function VyuhaApp() {
         setHintArrow(null);
         setReview(null);
         setTrace(null);
-        setLiveInfo(null);
+        evalByPlyRef.current = {};
+        setEvalByPly({});
+        botSpeechPlyRef.current = null;
         flashToast("FEN loaded");
       } else {
         c.loadPgn(text);
@@ -2473,7 +2734,9 @@ export function VyuhaApp() {
         setHintArrow(null);
         setReview(null);
         setTrace(null);
-        setLiveInfo(null);
+        evalByPlyRef.current = {};
+        setEvalByPly({});
+        botSpeechPlyRef.current = null;
         flashToast("PGN loaded");
       }
       setPgnInput("");
@@ -2913,6 +3176,7 @@ export function VyuhaApp() {
                 mateWhite={isOnlineFairPlayLock ? null : evalBarData.mateWhite}
                 orientation={orientation}
                 terminalLabel={isOnlineFairPlayLock ? "Live" : evalBarData.terminalLabel}
+                neutral={!isOnlineFairPlayLock && !evalBarData.hasEval}
               />
               <div
                 className={`relative flex-1 rounded-2xl p-1.5 transition-colors ${
@@ -2967,9 +3231,9 @@ export function VyuhaApp() {
 
                 {/* Waiting for Friend Invite Banner */}
                 {isOnlineWaiting && onlineGame?.inviteCode && (
-                  <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 p-5 text-center shadow-2xl backdrop-blur-md">
+                  <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 p-5 text-center shadow-[0_28px_70px_-20px_rgba(0,0,0,0.68)] backdrop-blur-md">
                     <p className="text-sm font-bold">Waiting for your opponent…</p>
-                    <p className="mt-1 font-mono text-2xl font-extrabold tracking-widest text-emerald-600 dark:text-emerald-400">
+                    <p className="mt-1 font-mono text-2xl font-extrabold tracking-widest text-emerald-700 dark:text-emerald-400">
                       {onlineGame.inviteCode}
                     </p>
                     <div className="mt-3 flex justify-center gap-2">
@@ -2979,7 +3243,7 @@ export function VyuhaApp() {
                           await navigator.clipboard.writeText(`${window.location.origin}/?game=${onlineGame.inviteCode}`);
                           flashToast("Invite link copied!");
                         }}
-                        className="btn-tactile rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white"
+                        className="instrument-cta rounded-xl px-4 py-2 text-xs font-bold"
                       >
                         Copy Invite Link
                       </button>
@@ -2990,7 +3254,7 @@ export function VyuhaApp() {
                           setOnlineGameId(null);
                           setOnlineGame(null);
                         }}
-                        className="btn-tactile rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-semibold"
+                        className="instrument-ghost rounded-xl px-3 py-2 text-xs font-semibold"
                       >
                         Cancel
                       </button>
@@ -3000,12 +3264,12 @@ export function VyuhaApp() {
 
                 {/* Result Banner */}
                 {gameResult && showResultBanner && (
-                  <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white/95 p-5 text-center shadow-2xl backdrop-blur-md dark:border-white/15 dark:bg-[#121826]/95">
-                    <p className="text-lg font-bold tracking-tight">{gameResult}</p>
+                  <div className="anim-modal-in absolute inset-x-4 top-1/2 z-40 -translate-y-1/2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)]/95 p-5 text-center shadow-[0_28px_70px_-20px_rgba(0,0,0,0.68)] backdrop-blur-md">
+                    <p className="text-lg font-bold tracking-[-0.02em]">{gameResult}</p>
                     {isOnlineMode && onlineRatingDelta !== null && (
                       <p
                         className={`mt-1 font-mono text-sm font-bold tabular-nums ${
-                          onlineRatingDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"
+                          onlineRatingDelta >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
                         }`}
                       >
                         Rating {onlineRatingDelta >= 0 ? `+${onlineRatingDelta}` : onlineRatingDelta}
@@ -3024,7 +3288,7 @@ export function VyuhaApp() {
                             startNewGame(playerColor === "w" ? "b" : "w", bot, tc, adaptive.enabled);
                           }
                         }}
-                        className="btn-tactile rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+                        className="instrument-cta rounded-xl px-4 py-2 text-sm font-semibold"
                       >
                         {isOnlineMode && onlineGame?.rematchBy && onlineGame.rematchBy !== profile?.uid
                           ? "Accept Rematch"
@@ -3036,7 +3300,7 @@ export function VyuhaApp() {
                           setShowResultBanner(false);
                           handleStartReview();
                         }}
-                        className="btn-tactile rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
+                        className="instrument-ghost rounded-xl px-4 py-2 text-sm font-semibold text-slate-800 dark:text-slate-100"
                       >
                         Review Game
                       </button>
@@ -3308,22 +3572,44 @@ export function VyuhaApp() {
                         className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
                       />
                     )}
-                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                    <span
+                      className={`font-bold ${
+                        evalBarData.terminalLabel
+                          ? "text-slate-700 dark:text-slate-200"
+                          : !evalBarData.hasEval
+                          ? "text-slate-500 dark:text-slate-400"
+                          : evalBarData.mateWhite !== null
+                          ? evalBarData.mateWhite > 0
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : "text-rose-700 dark:text-rose-400"
+                          : evalBarData.whiteCp >= 20
+                          ? "text-emerald-700 dark:text-emerald-400"
+                          : evalBarData.whiteCp <= -20
+                          ? "text-rose-700 dark:text-rose-400"
+                          : "text-slate-600 dark:text-slate-300"
+                      }`}
+                    >
                       {evalBarData.terminalLabel
                         ? evalBarData.terminalLabel
-                        : liveInfo
-                        ? formatScore(liveInfo.score, liveInfo.mate, chessNow.turn())
-                        : currentPlyReview
-                        ? formatScore(currentPlyReview.evalAfterWhiteCp, currentPlyReview.mateWhite, "w")
+                        : evalBarData.hasEval
+                        ? formatScore(evalBarData.whiteCp, evalBarData.mateWhite, "w")
                         : "0.00"}
                     </span>
                     <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                      {liveInfo?.pv?.length ? liveInfo.pv.slice(0, 4).join(" ") : "Ready to play"}
+                      {evalBarData.pvSan.length > 0
+                        ? evalBarData.pvSan.slice(0, 4).join(" ")
+                        : evalBarData.terminalLabel
+                        ? "Game over"
+                        : "Ready to play"}
                     </span>
                   </div>
-                  {liveInfo && (
+                  {evalBarData.hasEval && !evalBarData.terminalLabel && (
                     <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
-                      d{liveInfo.depth} · {(liveInfo.nps / 1000).toFixed(0)}k
+                      {evalBarData.depth
+                        ? evalBarData.nps >= 1000
+                          ? `d${evalBarData.depth} · ${(evalBarData.nps / 1000).toFixed(0)}k`
+                          : `d${evalBarData.depth}`
+                        : `${Math.round(cpToWinPct(evalBarData.whiteCp, evalBarData.mateWhite))}% W`}
                     </span>
                   )}
                 </>

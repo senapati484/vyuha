@@ -180,7 +180,7 @@ export function PlayBotsPanel({
                     }`}
                   >
                     <CharacterAvatar seed={coach.id} accent={coach.accent} size="md" />
-                    <span className="max-w-full truncate text-[9.5px] font-bold leading-none">
+                    <span className="max-w-full truncate text-[10px] font-bold leading-none">
                       {coach.name}
                     </span>
                     <div className="flex items-center gap-0.5">
@@ -194,7 +194,7 @@ export function PlayBotsPanel({
                           />
                         ))
                       ) : (
-                        <span className="font-mono text-[8.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                        <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
                           {coach.botElo}
                         </span>
                       )}
@@ -244,7 +244,7 @@ export function PlayBotsPanel({
                         }`}
                       >
                         <CharacterAvatar seed={b.id} accent={b.accent} size="md" />
-                        <span className="max-w-full truncate text-[9.5px] font-bold leading-none">
+                        <span className="max-w-full truncate text-[10px] font-bold leading-none">
                           {b.name}
                         </span>
                         <div className="flex items-center gap-0.5">
@@ -258,7 +258,7 @@ export function PlayBotsPanel({
                               />
                             ))
                           ) : (
-                            <span className="font-mono text-[8.5px] text-slate-500 tabular-nums dark:text-slate-400">
+                            <span className="font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
                               {b.elo}
                             </span>
                           )}

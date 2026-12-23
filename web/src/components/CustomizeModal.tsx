@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Moon, Sun, Volume2, VolumeX, X } from "lucide-react";
 import { ChessPiece, PieceCode } from "./pieces";
+import { TactileToggle } from "./TactileToggle";
 import {
   AnimMode,
   BOARD_FINISHES,
@@ -43,27 +44,12 @@ function ToggleRow({
   onToggle: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--surface-subtle)]/55 px-3 py-2.5">
+    <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)]/70 py-2.5 last:border-b-0">
       <div className="min-w-0">
         <p className="text-xs font-semibold">{label}</p>
-        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">{hint}</p>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">{hint}</p>
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={onToggle}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ${
-          checked ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-        }`}
-      >
-        <span
-          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
-            checked ? "translate-x-[18px]" : "translate-x-[3px]"
-          }`}
-        />
-      </button>
+      <TactileToggle label={label} checked={checked} onToggle={onToggle} />
     </div>
   );
 }
@@ -224,7 +210,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                             <span className="block truncate text-[11px] font-bold leading-tight">
                               {fin.label}
                             </span>
-                            <span className="block truncate text-[9.5px] text-slate-500 dark:text-slate-400">
+                            <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
                               {fin.tagline}
                             </span>
                           </span>
@@ -254,7 +240,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <p className="text-xs font-bold">{set.label}</p>
-                          <span className="rounded bg-black/5 px-1 py-0.5 font-mono text-[8.5px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                          <span className="rounded bg-black/5 px-1 py-0.5 font-mono text-[10px] font-medium text-slate-500 dark:bg-white/10 dark:text-slate-300">
                             {set.license}
                           </span>
                         </div>

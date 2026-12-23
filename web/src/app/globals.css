@@ -585,6 +585,183 @@ a,
   animation: major-shockwave 360ms var(--ease-settle) both;
 }
 
+/* -------------------------------------------------------------------------- */
+/* ThreeUI Free MIT-adapted tactile instrument controls (Vyuha 80/15/5 tokens) */
+/* -------------------------------------------------------------------------- */
+
+/* Scorebook Command Ledger Row (flattened hairline + top specular rim) */
+.instrument-row {
+  position: relative;
+  border-top: 1px solid var(--border-hairline);
+  background-color: transparent;
+  transition: background-color 160ms var(--ease-settle), transform 140ms var(--ease-settle);
+}
+.instrument-row:first-child {
+  border-top-color: transparent;
+}
+.instrument-row:hover:not(:disabled) {
+  background-color: var(--surface-subtle);
+}
+.instrument-row:active:not(:disabled) {
+  transform: scale(0.992);
+}
+
+/* Primary machined jade CTA (neutral contact shadow + top specular highlight, zero glow) */
+.instrument-cta {
+  background-color: var(--accent-jade);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: background-color 150ms ease, transform 120ms var(--ease-settle);
+}
+.instrument-cta:hover:not(:disabled) {
+  background-color: var(--accent-jade-hover);
+}
+.instrument-cta:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Secondary ghost pill adapted from ThreeUI lumen-cta--ghost */
+.instrument-ghost {
+  background-color: rgba(15, 23, 42, 0.04);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms var(--ease-settle);
+}
+.dark .instrument-ghost {
+  background-color: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.instrument-ghost:hover:not(:disabled) {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+.dark .instrument-ghost:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+.instrument-ghost:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Machined circular icon control adapted from ThreeUI circle-buttons Dark Glass */
+.instrument-circle {
+  position: relative;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 140ms var(--ease-settle);
+}
+.instrument-circle:hover:not(:disabled) {
+  border-color: var(--border-hairline);
+  background-color: var(--surface-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.dark .instrument-circle:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.instrument-circle[aria-expanded="true"] {
+  border-color: rgba(13, 122, 95, 0.35);
+  background-color: rgba(13, 122, 95, 0.12);
+  color: var(--accent-jade);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.dark .instrument-circle[aria-expanded="true"] {
+  border-color: rgba(16, 185, 129, 0.35);
+  background-color: rgba(16, 185, 129, 0.16);
+}
+.instrument-circle:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+/* Tactile spring toggle adapted from ThreeUI skeuomorphic-toggle ModernToggle */
+.vyuha-toggle {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.vyuha-toggle__track {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: #d8d3c8;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12);
+  transition: background-color 280ms var(--ease-settle), box-shadow 280ms ease;
+}
+.dark .vyuha-toggle__track {
+  background-color: #202a3c;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.vyuha-toggle[data-state="on"] .vyuha-toggle__track {
+  background-color: var(--accent-jade);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.vyuha-toggle__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  box-shadow:
+    0 1px 1px rgba(9, 12, 20, 0.14),
+    0 3px 8px -2px rgba(9, 12, 20, 0.28);
+  will-change: transform;
+}
+.dark .vyuha-toggle__thumb {
+  background-color: #f4f5f7;
+  box-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.45),
+    0 4px 10px -2px rgba(0, 0, 0, 0.65);
+}
+.vyuha-toggle__mark {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  color: var(--accent-jade);
+}
+.vyuha-toggle__mark svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 220ms ease, transform 260ms var(--ease-settle);
+}
+.vyuha-toggle__mark svg[data-mark="check"] {
+  opacity: 0;
+  transform: scale(0.6) rotate(-18deg);
+}
+.vyuha-toggle__mark svg[data-mark="dash"] {
+  color: #64748b;
+  opacity: 0.55;
+  transform: scale(1);
+}
+.vyuha-toggle[data-state="on"] .vyuha-toggle__mark svg[data-mark="check"] {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+.vyuha-toggle[data-state="on"] .vyuha-toggle__mark svg[data-mark="dash"] {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
 /* Reduced motion: strip spatial glides, keep gentle state feedback */
 @media (prefers-reduced-motion: reduce) {
   .anim-dot-pop,
@@ -606,7 +783,13 @@ a,
   .anim-badge-pop {
     animation-duration: 1ms !important;
   }
-  .piece-glide {
+  .piece-glide,
+  .instrument-row,
+  .instrument-circle,
+  .instrument-cta,
+  .instrument-ghost,
+  .vyuha-toggle__track,
+  .vyuha-toggle__mark svg {
     transition-duration: 0ms !important;
   }
   .eval-bar-glide {

@@ -37,6 +37,7 @@ Every code dependency, external tool, opening book, piece set, model weight file
 | `web/public/avatars/*.webp` | First-party | Generated specifically for Vyuha |
 | Procedural board finishes (`globals.css`, 14 finishes) | GPL-3.0-or-later (First-party) | Pure CSS & inline SVG noise gradients (zero external rasters) |
 | Sound effects (`web/src/lib/sounds.ts`) | GPL-3.0-or-later (First-party) | Web Audio API synthesized tones |
+| Tactile UI control patterns (`TactileToggle.tsx`, `.instrument-*` in `globals.css`) | MIT | Adapted from `@designcodeio/threeui` Community (`skeuomorphic-toggle`, `circle-buttons`, `lumen-cta`) |
 
 ## Excluded Assets & Libraries
 | Package / Asset | License | Reason Excluded |

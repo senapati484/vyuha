@@ -232,7 +232,7 @@ export function NavRail({
             </span>
             <div className="min-w-0">
               <div className="text-base font-bold leading-none tracking-[-0.025em]">Vyuha</div>
-              <div className="mt-1 truncate font-mono text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
+              <div className="mt-1 truncate font-mono text-[10px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
                 {engineError ? "error" : engineReady ? `${engineLoadMs}ms` : "loading"}
               </div>
             </div>
@@ -245,18 +245,24 @@ export function NavRail({
                 key={label}
                 type="button"
                 onClick={onClick}
-                className={`btn-tactile flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
+                className={`btn-tactile relative flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
                   active
-                    ? "bg-emerald-500/12 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:text-emerald-300"
+                    ? "bg-[var(--surface-subtle)] text-slate-950 before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--accent-jade)] dark:text-white"
                     : "text-slate-700 hover:bg-[var(--surface-subtle)] hover:text-slate-950 dark:text-slate-200 dark:hover:text-white"
                 }`}
               >
                 <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <Icon
+                    className={`h-4 w-4 ${
+                      active
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  />
                   <span>{label}</span>
                 </span>
                 {badge && (
-                  <span className="rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                  <span className="rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
                     {badge}
                   </span>
                 )}
@@ -289,7 +295,7 @@ export function NavRail({
               <div className="truncate text-[11.5px] font-bold leading-tight">
                 {profile ? profile.displayName.split(" ")[0] : "Sign in"}
               </div>
-              <div className="truncate font-mono text-[9.5px] text-slate-500 tabular-nums dark:text-slate-400">
+              <div className="truncate font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
                 {profile ? `Rapid ${profile.ratings.rapid}` : "Google sync"}
               </div>
             </div>
@@ -306,15 +312,11 @@ export function NavRail({
                   title={label}
                   aria-expanded={active}
                   onClick={() => togglePopover(id)}
-                  className={`btn-tactile relative flex h-8 items-center justify-center rounded-lg transition-colors ${
-                    active
-                      ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                      : "text-slate-500 hover:bg-[var(--surface-subtle)] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
+                  className="instrument-circle relative flex h-8 items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 >
                   <Icon className="h-4 w-4" />
                   {badge > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[9px] font-bold leading-none text-white tabular-nums ring-2 ring-[var(--surface-panel)]">
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-[var(--surface-panel)]">
                       {badge > 9 ? "9+" : badge}
                     </span>
                   )}
