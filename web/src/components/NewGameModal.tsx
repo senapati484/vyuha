@@ -3,8 +3,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { ChessPiece } from "./pieces";
+import { EloSlider } from "./EloSlider";
 import { TactileToggle } from "./TactileToggle";
-import { StrengthConfig } from "@/engine/protocol";
+import {
+  CUSTOM_VYUHA_BOT_ID,
+  StrengthConfig,
+  createCustomVyuhaBot,
+  tierLabelForElo,
+} from "@/engine/protocol";
+import { CharacterAvatar } from "./CharacterAvatar";
 import { ALL_PLAYABLE_BOTS, TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 
 export interface TimeControl {
@@ -41,10 +48,12 @@ interface NewGameModalProps {
   open: boolean;
   color: "w" | "b" | "random";
   bot: StrengthConfig;
+  customVyuhaElo: number;
   tc: TimeControl;
   adaptive: boolean;
   onColor: (c: "w" | "b" | "random") => void;
   onBot: (b: StrengthConfig) => void;
+  onCustomVyuhaElo: (elo: number) => void;
   onTc: (tc: TimeControl) => void;
   onAdaptive: (v: boolean) => void;
   onClose: () => void;
@@ -55,10 +64,12 @@ export function NewGameModal({
   open,
   color,
   bot,
+  customVyuhaElo,
   tc,
   adaptive,
   onColor,
   onBot,
+  onCustomVyuhaElo,
   onTc,
   onAdaptive,
   onClose,
@@ -242,6 +253,42 @@ export function NewGameModal({
                   </button>
                 );
               })}
+              {/* Adjustable Vyuha Engine Bot (100–3000 Elo slider) */}
+              <div
+                className={`col-span-1 rounded-xl p-2.5 text-xs transition-colors sm:col-span-2 ${
+                  bot.id === CUSTOM_VYUHA_BOT_ID
+                    ? "bg-emerald-500/[0.06] ring-2 ring-inset ring-[var(--accent-jade)]"
+                    : "bg-[var(--surface-subtle)]/65 ring-1 ring-inset ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onBot(createCustomVyuhaBot(customVyuhaElo))}
+                  className="flex w-full items-center gap-2.5 text-left"
+                >
+                  <CharacterAvatar seed={CUSTOM_VYUHA_BOT_ID} accent="#0a7459" size="sm" label={`Vyuha (${customVyuhaElo})`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-bold tracking-[-0.01em]">Vyuha</span>
+                      <span className="rounded-md bg-[var(--accent-jade-solid)] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-white tabular-nums">
+                        {customVyuhaElo}
+                      </span>
+                    </div>
+                    <span className="block text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+                      {tierLabelForElo(customVyuhaElo)} · Slide Elo 100–3000
+                    </span>
+                  </div>
+                </button>
+                <div className="mt-2">
+                  <EloSlider
+                    value={customVyuhaElo}
+                    onChange={(next) => {
+                      onCustomVyuhaElo(next);
+                      onBot(createCustomVyuhaBot(next));
+                    }}
+                  />
+                </div>
+              </div>
             </div>
             <div
               aria-hidden="true"

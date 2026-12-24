@@ -14,7 +14,7 @@ self.onmessage = async (event) => {
   try {
     if (msg.type === "init") {
       const t0 = performance.now();
-      await initWasm({ module_or_path: "/wasm/vyuha_wasm_bg.wasm" });
+      await initWasm({ module_or_path: "/wasm/vyuha_wasm_bg.wasm?v=3" });
       engine = new VyuhaEngine(32);
       const loadMs = Math.round(performance.now() - t0);
       self.postMessage({ type: "ready", loadMs });
@@ -65,18 +65,67 @@ self.onmessage = async (event) => {
       activeReqId = reqId;
       engine.set_position(msg.fen, JSON.stringify(msg.moves || []));
 
-      const maxDepth = msg.maxDepth || 0;
-      const maxNodes = msg.maxNodes || 0;
+      let maxDepth = msg.maxDepth || 0;
+      let maxNodes = msg.maxNodes || 0;
       const thinkMs = msg.thinkMs || 700;
       const noiseCp = msg.noiseCp || 0;
       const multipv = msg.multipv || 1;
       const tempCp = msg.tempCp || 0;
       const mistakeElo = msg.mistakeElo || 0;
+      const elo = typeof msg.elo === "number" ? Math.max(100, Math.min(3200, Math.round(msg.elo))) : 0;
+      const useEloCurve = Boolean(msg.useEloCurve) && elo > 0;
       const wantTopLines = Boolean(msg.wantTopLines);
       const startTime = performance.now();
 
-      // Use MultiPV + noise + blind-spot model + softmax weakening for lower-Elo bots.
-      if (multipv > 1 || noiseCp > 0 || tempCp > 0 || mistakeElo > 0) {
+      // Canonical Elo curve path: Rust StrengthKnobs::from_elo(100..=3000+) drives both
+      // human-calibrated bots and the adjustable Vyuha slider bot cleanly.
+      if (useEloCurve && elo < 1950) {
+        setTimeout(() => {
+          if (cancelRequested || activeReqId !== reqId) return;
+          const seed = BigInt(Math.floor(Math.random() * 1e12) + Date.now());
+          const raw = engine.search_by_elo(elo, seed);
+          const res = JSON.parse(raw);
+          const elapsedMs = Math.max(1, performance.now() - startTime);
+          self.postMessage({
+            type: "info",
+            reqId,
+            depth: res.depth,
+            seldepth: res.seldepth,
+            score: res.score,
+            mate: res.mate,
+            nodes: res.nodes,
+            nps: Math.round((res.nodes * 1000) / elapsedMs),
+            hashfull: res.hashfull,
+            pv: res.pv,
+            bestMove: res.bestMove,
+          });
+          self.postMessage({
+            type: "bestmove",
+            reqId,
+            bestMove: res.bestMove,
+            score: res.score,
+            mate: res.mate,
+            depth: res.depth,
+            nodes: res.nodes,
+            pv: res.pv,
+            topLines: Array.isArray(res.topLines) ? res.topLines : undefined,
+          });
+        }, 0);
+        return;
+      }
+
+      if (useEloCurve) {
+        try {
+          const k = JSON.parse(engine.knobs_for_elo_json(elo));
+          maxDepth = k.maxDepth || 0;
+          maxNodes = k.maxNodes || 0;
+        } catch {
+          // Fall back to caller caps.
+        }
+      }
+
+      // Legacy MultiPV + noise + blind-spot weakening path (when caller does not set useEloCurve).
+      if (!useEloCurve && (multipv > 1 || noiseCp > 0 || tempCp > 0 || mistakeElo > 0)) {
         setTimeout(() => {
           if (cancelRequested || activeReqId !== reqId) return;
           const seed = BigInt(Math.floor(Math.random() * 1e12) + Date.now());

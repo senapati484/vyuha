@@ -100,10 +100,12 @@ import {
   subscribeSentRequests,
 } from "@/lib/socialService";
 import {
+  CUSTOM_VYUHA_BOT_ID,
   LADDER_BOTS,
   ReasoningTrace,
   StrengthConfig,
   WorkerResponse,
+  createCustomVyuhaBot,
 } from "@/engine/protocol";
 import {
   AdaptiveState,
@@ -428,6 +430,20 @@ export function VyuhaApp() {
   const [showNewGame, setShowNewGame] = useState(false);
   const [modalColor, setModalColor] = useState<"w" | "b" | "random">("w");
   const [modalBot, setModalBot] = useState<StrengthConfig>(() => LADDER_BOTS.find((b) => b.id === "ananya") ?? LADDER_BOTS[0]);
+  const [customVyuhaElo, setCustomVyuhaElo] = useState<number>(() => {
+    if (typeof window === "undefined") return 1200;
+    const raw = Number(window.localStorage.getItem("vyuha_custom_elo"));
+    return Number.isFinite(raw) ? Math.max(100, Math.min(3000, Math.round(raw / 50) * 50)) : 1200;
+  });
+  const handleCustomVyuhaElo = useCallback((next: number) => {
+    const clamped = Math.max(100, Math.min(3000, Math.round(next / 50) * 50));
+    setCustomVyuhaElo(clamped);
+    try {
+      window.localStorage.setItem("vyuha_custom_elo", String(clamped));
+    } catch {
+      // Ignore storage quota errors in private browsing.
+    }
+  }, []);
   const [modalTc, setModalTc] = useState<TimeControl>(TIME_CONTROLS[4]);
   const [modalAdaptive, setModalAdaptive] = useState(false);
 
@@ -844,8 +860,8 @@ export function VyuhaApp() {
         });
       }
 
-      // Award 1–2 stars immediately on defeating a bot/coach (3 stars unlocked after >=80% Review).
-      if (score === 1 && !isCoach) {
+      // Award 1–2 stars immediately on defeating a ladder bot/legend (3 stars unlocked after >=80% Review).
+      if (score === 1 && !isCoach && curBot.id !== CUSTOM_VYUHA_BOT_ID) {
         const stars: 1 | 2 = assists.hints === 0 && assists.undos === 0 ? 2 : 1;
         const updatedLocal = saveLocalBotProgress(curBot.id, stars);
         setLocalBotProgress(updatedLocal);
@@ -1333,6 +1349,7 @@ export function VyuhaApp() {
             const assists = assistsUsedRef.current;
             if (
               !coachModeActiveRef.current &&
+              curBot.id !== CUSTOM_VYUHA_BOT_ID &&
               assists.hints === 0 &&
               assists.undos === 0 &&
               myAcc >= 80 &&
@@ -1551,6 +1568,8 @@ export function VyuhaApp() {
       multipv: activeKnobs.multipv,
       tempCp: activeKnobs.tempCp,
       mistakeElo: activeElo < 1900 ? activeElo : 0,
+      elo: activeElo,
+      useEloCurve: true,
       wantTopLines: Boolean(legendId && activeElo >= 1100),
     });
   }, [
@@ -1800,9 +1819,12 @@ export function VyuhaApp() {
     setSanMoves([]);
     setFens([new Chess().fen()]);
     setViewPly(0);
+    setWhiteSec(tc.baseSec);
+    setBlackSec(tc.baseSec);
     setGameResult(null);
     evalByPlyRef.current = {};
     setEvalByPly({});
+    setBotSpeech(null);
     botSpeechPlyRef.current = null;
     setHintArrow(null);
     setTrace(null);
@@ -1813,7 +1835,7 @@ export function VyuhaApp() {
     setActiveTab("moves");
     setMainView("board");
     setRightMode("hub");
-  }, [stopSearch, onlineGameId]);
+  }, [stopSearch, onlineGameId, tc.baseSec]);
 
   const enterOnlineGame = useCallback(
     (gameId: string) => {
@@ -2227,6 +2249,10 @@ export function VyuhaApp() {
     setShowResultBanner(false);
     setHintArrow(null);
     setReview(null);
+    if (nextLen === 0) {
+      setBotSpeech(null);
+      botSpeechPlyRef.current = null;
+    }
     const pruned: Record<number, LiveEvalSnapshot> = {};
     for (const [k, v] of Object.entries(evalByPlyRef.current)) {
       const n = Number(k);
@@ -2348,9 +2374,12 @@ export function VyuhaApp() {
           : (whiteWon && g.playerColor === "w") || (!whiteWon && g.playerColor === "b")
           ? 1
           : 0;
-        const matchedBot = LADDER_BOTS.find(
-          (b) => b.name.toLowerCase() === g.opponentName.toLowerCase()
-        );
+        const matchedBot =
+          g.opponentName.toLowerCase() === "vyuha"
+            ? createCustomVyuhaBot(g.opponentElo)
+            : LADDER_BOTS.find(
+                (b) => b.name.toLowerCase() === g.opponentName.toLowerCase()
+              );
         const isCoachGame = g.opponentName.toLowerCase().includes("(coach)");
         return {
           gameId: g.id,
@@ -3159,7 +3188,10 @@ export function VyuhaApp() {
               onChallengeFriend={(uid) => void handleChallengeFriend(uid)}
               onMessageFriend={handleMessageFriend}
               onPlayBot={(botId) => {
-                const chosen = LADDER_BOTS.find((b) => b.id === botId);
+                const chosen =
+                  botId === CUSTOM_VYUHA_BOT_ID
+                    ? createCustomVyuhaBot(customVyuhaElo)
+                    : LADDER_BOTS.find((b) => b.id === botId);
                 if (chosen) {
                   setModalBot(chosen);
                   startNewGame(playerColor, chosen, tc, false);
@@ -3409,6 +3441,7 @@ export function VyuhaApp() {
             {!isOnlineMode && rightMode === "bots" ? (
               <PlayBotsPanel
                 selectedBot={modalBot}
+                customVyuhaElo={customVyuhaElo}
                 color={modalColor}
                 tc={modalTc}
                 adaptive={modalAdaptive}
@@ -3416,6 +3449,7 @@ export function VyuhaApp() {
                 botProgress={profile?.botProgress ?? localBotProgress}
                 onBack={() => setRightMode(moveRows.length > 0 ? "game" : "hub")}
                 onSelectBot={setModalBot}
+                onCustomVyuhaElo={handleCustomVyuhaElo}
                 onColor={setModalColor}
                 onTc={setModalTc}
                 onAdaptive={setModalAdaptive}
@@ -4553,10 +4587,12 @@ export function VyuhaApp() {
           open={showNewGame}
           color={modalColor}
           bot={modalBot}
+          customVyuhaElo={customVyuhaElo}
           tc={modalTc}
           adaptive={modalAdaptive}
           onColor={setModalColor}
           onBot={setModalBot}
+          onCustomVyuhaElo={handleCustomVyuhaElo}
           onTc={setModalTc}
           onAdaptive={setModalAdaptive}
           onClose={() => setShowNewGame(false)}

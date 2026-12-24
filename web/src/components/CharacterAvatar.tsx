@@ -117,6 +117,32 @@ export function CharacterAvatar({
       ? "h-7 w-7"
       : "h-10 w-10";
 
+  const lowerSeed = seed.toLowerCase();
+  if (lowerSeed === "vyuha_custom" || lowerSeed === "vyuha") {
+    const fontCls =
+      size === "xl"
+        ? "text-2xl"
+        : size === "lg"
+        ? "text-lg"
+        : size === "sm" || size === "xs"
+        ? "text-xs"
+        : "text-[15px]";
+    return (
+      <div
+        className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl shadow-sm ring-1 ring-inset ring-emerald-300/35 ${dims} ${className}`}
+        style={{
+          background: "linear-gradient(145deg, #0d7a5f 0%, #0b3b34 55%, #0c1420 100%)",
+        }}
+        title={label ?? "Vyuha"}
+        aria-hidden="true"
+      >
+        <span className={`font-mark select-none leading-none text-white ${fontCls}`}>
+          व्यूह
+        </span>
+      </div>
+    );
+  }
+
   const avatarKey = resolveAvatarKey(seed);
   if (avatarKey) {
     return (

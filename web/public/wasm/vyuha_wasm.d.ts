@@ -20,13 +20,21 @@ export class VyuhaEngine {
     game_status(): string;
     in_check(): boolean;
     /**
+     * Returns JSON describing the canonical `StrengthKnobs` for a given `elo` (`100..=3200`).
+     */
+    knobs_for_elo_json(elo: number): string;
+    /**
      * Sorted JSON array of all strictly legal UCI moves from the current position.
      */
     legal_moves_json(): string;
     constructor(hash_mb: number);
     new_game(): void;
     /**
-     * Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
+     * Runs the canonical calibrated `100..=3000+` Elo strength curve directly.
+     */
+    search_by_elo(elo: number, seed: bigint): string;
+    /**
+     * Runs a strength-limited move selection using MultiPV + blind-spot model + human mixture sampling.
      */
     search_limited(max_depth: number, max_nodes: bigint, noise_cp: number, multipv: number, temp_cp: number, seed: bigint, mistake_elo: number): string;
     /**
@@ -57,9 +65,11 @@ export interface InitOutput {
     readonly vyuhaengine_fen: (a: number) => [number, number];
     readonly vyuhaengine_game_status: (a: number) => [number, number];
     readonly vyuhaengine_in_check: (a: number) => number;
+    readonly vyuhaengine_knobs_for_elo_json: (a: number, b: number) => [number, number];
     readonly vyuhaengine_legal_moves_json: (a: number) => [number, number];
     readonly vyuhaengine_new: (a: number) => number;
     readonly vyuhaengine_new_game: (a: number) => void;
+    readonly vyuhaengine_search_by_elo: (a: number, b: number, c: bigint) => [number, number];
     readonly vyuhaengine_search_limited: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: bigint, h: number) => [number, number];
     readonly vyuhaengine_search_step: (a: number, b: number, c: bigint) => [number, number];
     readonly vyuhaengine_set_position: (a: number, b: number, c: number, d: number, e: number) => [number, number];

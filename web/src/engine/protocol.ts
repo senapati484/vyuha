@@ -27,6 +27,56 @@ export const LADDER_BOTS: BotProfile[] = ladderData.bots as BotProfile[];
 
 export type StrengthConfig = BotProfile;
 
+export const CUSTOM_VYUHA_BOT_ID = "vyuha_custom";
+export const CUSTOM_VYUHA_MIN_ELO = 100;
+export const CUSTOM_VYUHA_MAX_ELO = 3000;
+
+export function tierLabelForElo(elo: number): string {
+  if (elo < 400) return "First Steps";
+  if (elo < 700) return "Beginner";
+  if (elo < 1000) return "Developing";
+  if (elo < 1300) return "Casual Club";
+  if (elo < 1600) return "Club Player";
+  if (elo < 1900) return "Intermediate";
+  if (elo < 2150) return "Advanced";
+  if (elo < 2400) return "Candidate Master";
+  if (elo < 2700) return "Master";
+  if (elo < 2950) return "Grandmaster";
+  return "Full Strength";
+}
+
+export function createCustomVyuhaBot(elo: number): StrengthConfig {
+  const clamped = Math.round(
+    Math.max(CUSTOM_VYUHA_MIN_ELO, Math.min(CUSTOM_VYUHA_MAX_ELO, elo)) / 50
+  ) * 50;
+  const thinkMs =
+    clamped >= 2950
+      ? 1500
+      : Math.round(240 + ((clamped - 100) / 2850) * 1160);
+  const label = tierLabelForElo(clamped);
+  return {
+    id: CUSTOM_VYUHA_BOT_ID,
+    name: "Vyuha",
+    avatar: "V",
+    accent: "#0a7459",
+    elo: clamped,
+    measuredElo: clamped,
+    calibrationSource: "elo_curve",
+    style: `Custom · ${label}`,
+    description:
+      clamped >= 2950
+        ? "Unrestricted Vyuha NNUE v4 search — full engine strength."
+        : `Tuned Vyuha engine playing at ~${clamped} Elo (${label.toLowerCase()} level).`,
+    maxDepth: 0,
+    maxNodes: 0,
+    noiseCp: 0,
+    multipv: 1,
+    tempCp: 0,
+    thinkMs,
+    bookPly: clamped < 500 ? 0 : clamped < 900 ? 3 : clamped < 1500 ? 6 : 12,
+  };
+}
+
 export interface SearchInfoMsg {
   type: "info";
   reqId: number;
@@ -115,6 +165,8 @@ export type WorkerCommand =
       multipv?: number;
       tempCp?: number;
       mistakeElo?: number;
+      elo?: number;
+      useEloCurve?: boolean;
       wantTopLines?: boolean;
     }
   | { type: "stop" };

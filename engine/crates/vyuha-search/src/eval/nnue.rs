@@ -1,14 +1,14 @@
-//! Dual-perspective NNUE v2 `(768x4hm -> 256) x 2 -> 8` with SCReLU activation
+//! Dual-perspective NNUE v4 `(768x4hm -> 384) x 2 -> 8` with SCReLU activation
 //! and Finny Tables for fast king-bucket / horizontal-mirror refreshes.
 //!
 //! Byte layout matches `jw1912/bullet` `tools/train/src/main.rs` `SavedFormat`:
-//! - `l0w`: `[i16; 4 * 768 * 256]` quantised by `QA = 255` (`l0f` factoriser merged in)
-//! - `l0b`: `[i16; 256]`           quantised by `QA = 255`
-//! - `l1w`: `[i16; 8 * 2 * 256]`   transposed bucket-major `[bucket * 512 + idx]`, `QB = 64`
+//! - `l0w`: `[i16; 4 * 768 * 384]` quantised by `QA = 255` (`l0f` factoriser merged in)
+//! - `l0b`: `[i16; 384]`           quantised by `QA = 255`
+//! - `l1w`: `[i16; 8 * 2 * 384]`   transposed bucket-major `[bucket * 768 + idx]`, `QB = 64`
 //! - `l1b`: `[i16; 8]`             quantised by `QA * QB`
 //!
-//! Total size: `(3072 * 256 + 256 + 8 * 512 + 8) * 2 = 1,581,584` bytes (~1.51 MiB),
-//! or 64-byte padded `1,581,632` bytes when trailing `"bullet"` padding is present.
+//! Total size: `(3072 * 384 + 384 + 8 * 768 + 8) * 2 = 2,372,368` bytes (~2.26 MiB),
+//! or 64-byte padded `2,372,416` bytes when trailing `"bullet"` padding is present.
 
 use vyuha_core::{Bitboard, Board, Color, Move, Piece, Square};
 
@@ -16,7 +16,7 @@ pub const NUM_INPUT_BUCKETS: usize = 4;
 pub const NUM_OUTPUT_BUCKETS: usize = 8;
 pub const BASE_INPUT_SIZE: usize = 768;
 pub const INPUT_SIZE: usize = BASE_INPUT_SIZE * NUM_INPUT_BUCKETS;
-pub const HIDDEN_SIZE: usize = 256;
+pub const HIDDEN_SIZE: usize = 384;
 pub const QA: i32 = 255;
 pub const QB: i32 = 64;
 pub const SCALE: i32 = 400;
@@ -623,7 +623,7 @@ const fn unpack_op(op: u16) -> (Color, Piece, Square) {
     (color, piece, sq)
 }
 
-/// SIMD-accelerated vector helpers for `HIDDEN_SIZE = 256` `i16` rows.
+/// SIMD-accelerated vector helpers for `HIDDEN_SIZE = 384` `i16` rows.
 #[allow(clippy::needless_return)]
 #[inline(always)]
 fn vec_add_i16(dst: &mut [i16; HIDDEN_SIZE], src: &[i16]) {
@@ -943,7 +943,7 @@ mod tests {
         let net = sample_network();
         let bytes = net.to_bytes();
         assert_eq!(bytes.len(), NET_BYTES);
-        assert_eq!(NET_BYTES, 1_581_584);
+        assert_eq!(NET_BYTES, 2_372_368);
         let decoded = Network::from_bytes(&bytes).expect("valid decode");
         assert_eq!(decoded.l0b, net.l0b);
         assert_eq!(decoded.l1w, net.l1w);

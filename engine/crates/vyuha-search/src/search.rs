@@ -16,7 +16,7 @@ use crate::ordering::{
     MoveHeuristics,
 };
 use crate::score::{is_mate_score, mated_in, piece_value, DRAW_SCORE, INFINITY, MATE_THRESHOLD};
-use crate::see::see_ge;
+use crate::see::{see, see_ge};
 use crate::time::{TimeManager, MAX_PLY};
 use crate::tt::{Bound, TranspositionTable, STATIC_EVAL_NONE};
 
@@ -202,6 +202,10 @@ impl Searcher {
         self.stop_flag = Some(flag);
     }
 
+    pub fn clear_stop_flag(&mut self) {
+        self.stop_flag = None;
+    }
+
     pub fn resize_tt(&mut self, mb: usize) {
         self.tt.resize(mb);
     }
@@ -255,16 +259,10 @@ impl Searcher {
             return self.search_with_info(board, limits, on_info);
         }
 
-        let shared_stop = Arc::new(AtomicBool::new(false));
+        // Keep the caller's external stop flag read-only so finishing an SMP search
+        // never poisons subsequent searches on the same `Searcher`.
+        let helper_stop = Arc::new(AtomicBool::new(false));
         let prev_flag = self.stop_flag.clone();
-
-        // Bridge external UCI `stop` flag if present, or drive via `shared_stop` directly.
-        let main_flag = if let Some(ext) = &prev_flag {
-            ext.clone()
-        } else {
-            shared_stop.clone()
-        };
-        self.stop_flag = Some(main_flag.clone());
 
         let helper_limits = SearchLimits {
             max_depth: limits.max_depth,
@@ -286,7 +284,7 @@ impl Searcher {
             let mut handles = Vec::with_capacity(threads - 1);
             for tid in 1..threads {
                 let mut helper = self.spawn_helper();
-                helper.set_stop_flag(main_flag.clone());
+                helper.set_stop_flag(helper_stop.clone());
                 let mut b_copy = board.clone();
                 let mut hl = helper_limits.clone();
                 // Slight depth offset keeps helpers exploring complementary subtrees.
@@ -299,7 +297,7 @@ impl Searcher {
             }
 
             let res = self.search_with_info(board, limits, &mut on_info);
-            main_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            helper_stop.store(true, std::sync::atomic::Ordering::Relaxed);
 
             for h in handles {
                 if let Ok(hr) = h.join() {
@@ -623,14 +621,33 @@ impl Searcher {
         }
     }
 
-    /// Evaluates `board` with quiescence search using the active evaluator (NNUE/HCE).
+    /// Evaluates `board` with pure quiescence search (no TT leakage from prior deep searches),
+    /// handling checkmate and stalemate accurately at the root.
     pub fn eval_quiesce(&mut self, board: &mut Board) -> i32 {
         self.nodes = 0;
         self.seldepth = 0;
         self.tm = TimeManager::new(&SearchLimits::default(), board.side() == Color::White, None);
+        if !board.in_check() {
+            let mut legal = MoveList::new();
+            board.generate_legal_moves(&mut legal);
+            if legal.is_empty() {
+                return DRAW_SCORE;
+            }
+        }
         #[cfg(feature = "nnue")]
         self.init_root_acc(board);
-        self.qsearch(board, 0, 0, -INFINITY, INFINITY)
+        self.qsearch::<false>(board, 0, 0, -INFINITY, INFINITY)
+    }
+
+    #[inline(always)]
+    pub fn last_nodes(&self) -> u64 {
+        self.nodes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tt_store_for_test(&self, hash: u64, depth: i8, score: i32) {
+        self.tt
+            .store(hash, depth, score, STATIC_EVAL_NONE, Bound::Exact, false, Move::NONE, 0);
     }
 
     pub fn search(&mut self, board: &mut Board, limits: &SearchLimits) -> SearchResult {
@@ -882,7 +899,7 @@ impl Searcher {
         let tt_pv = is_pv || tt_hit_pv;
 
         if depth == 0 {
-            return self.qsearch(board, ply, 0, alpha, beta);
+            return self.qsearch::<true>(board, ply, 0, alpha, beta);
         }
 
         let ctx = self.cont_ctx(ply);
@@ -934,7 +951,7 @@ impl Searcher {
 
             // Razoring: drop straight into quiescence search at depth <= 2 if far below alpha.
             if depth <= 2 && static_eval + 250 + 180 * depth as i32 <= alpha {
-                let q = self.qsearch(board, ply, 0, alpha, beta);
+                let q = self.qsearch::<true>(board, ply, 0, alpha, beta);
                 if q <= alpha {
                     return q;
                 }
@@ -1002,7 +1019,8 @@ impl Searcher {
                     self.to_stack[ply] = mv.to().index();
                     self.push_acc(board, ply, mv);
                     board.make_move(mv);
-                    let mut pc_score = -self.qsearch(board, ply + 1, 0, -prob_beta, -prob_beta + 1);
+                    let mut pc_score =
+                        -self.qsearch::<true>(board, ply + 1, 0, -prob_beta, -prob_beta + 1);
                     if pc_score >= prob_beta {
                         pc_score = -self.negamax(
                             board,
@@ -1082,8 +1100,9 @@ impl Searcher {
             let is_killer = is_quiet && self.heuristics.is_killer(ply, mv);
             let mut is_good_capture = true;
             if is_capture && !mv.is_promotion() {
-                is_good_capture = see_ge(board, mv, 0);
-                if can_prune && depth <= 5 && !see_ge(board, mv, -90 * depth as i32) {
+                let cap_see = see(board, mv);
+                is_good_capture = cap_see >= 0;
+                if can_prune && depth <= 5 && cap_see < -90 * depth as i32 {
                     continue;
                 }
             }
@@ -1169,20 +1188,13 @@ impl Searcher {
             self.piece_stack[ply] = att_idx;
             self.to_stack[ply] = mv.to().index();
 
-            if want_lmp_or_futility {
-                board.make_move(mv);
-                let gives_check = board.in_check();
-                if !gives_check {
-                    board.unmake_move(mv);
-                    continue;
-                }
-                // Keep checking move; unmake briefly to record NNUE delta before re-entering.
-                board.unmake_move(mv);
-            }
-
             self.push_acc(board, ply, mv);
             board.make_move(mv);
             let gives_check = board.in_check();
+            if want_lmp_or_futility && !gives_check {
+                board.unmake_move(mv);
+                continue;
+            }
             if is_quiet {
                 quiets_searched += 1;
             }
@@ -1347,7 +1359,7 @@ impl Searcher {
                 best_score,
                 packed_raw_eval,
                 bound,
-                is_pv,
+                tt_pv,
                 best_move,
                 ply,
             );
@@ -1358,7 +1370,14 @@ impl Searcher {
 
     /// Quiescence search with bucketed TT probe/store, cached static eval,
     /// checkmate-over-draw priority, MVV-LVA, SEE pruning, and promotion-safe delta pruning.
-    fn qsearch(&mut self, board: &mut Board, ply: usize, qply: u8, mut alpha: i32, beta: i32) -> i32 {
+    fn qsearch<const USE_TT: bool>(
+        &mut self,
+        board: &mut Board,
+        ply: usize,
+        qply: u8,
+        mut alpha: i32,
+        beta: i32,
+    ) -> i32 {
         if self.tm.check_abort(self.nodes) {
             return 0;
         }
@@ -1386,14 +1405,16 @@ impl Searcher {
             let hash = board.hash();
             let mut tt_move = Move::NONE;
             let mut tt_pv = false;
-            if let Some(entry) = self.tt.probe(hash, ply) {
-                tt_move = entry.best_move;
-                tt_pv = entry.tt_pv;
-                match entry.bound {
-                    Bound::Exact => return entry.score,
-                    Bound::Lower if entry.score >= beta => return entry.score,
-                    Bound::Upper if entry.score <= alpha => return entry.score,
-                    _ => {}
+            if USE_TT {
+                if let Some(entry) = self.tt.probe(hash, ply) {
+                    tt_move = entry.best_move;
+                    tt_pv = entry.tt_pv;
+                    match entry.bound {
+                        Bound::Exact => return entry.score,
+                        Bound::Lower if entry.score >= beta => return entry.score,
+                        Bound::Upper if entry.score <= alpha => return entry.score,
+                        _ => {}
+                    }
                 }
             }
             let ctx = self.cont_ctx(ply);
@@ -1410,7 +1431,7 @@ impl Searcher {
                 self.to_stack[ply] = mv.to().index();
                 self.push_acc(board, ply, mv);
                 board.make_move(mv);
-                let score = -self.qsearch(board, ply + 1, qply + 1, -beta, -alpha);
+                let score = -self.qsearch::<USE_TT>(board, ply + 1, qply + 1, -beta, -alpha);
                 board.unmake_move(mv);
                 if self.tm.aborted {
                     return 0;
@@ -1426,23 +1447,25 @@ impl Searcher {
                     }
                 }
             }
-            let bound = if best_score <= orig_alpha {
-                Bound::Upper
-            } else if best_score >= beta {
-                Bound::Lower
-            } else {
-                Bound::Exact
-            };
-            self.tt.store(
-                hash,
-                0,
-                best_score,
-                STATIC_EVAL_NONE,
-                bound,
-                tt_pv,
-                best_move,
-                ply,
-            );
+            if USE_TT {
+                let bound = if best_score <= orig_alpha {
+                    Bound::Upper
+                } else if best_score >= beta {
+                    Bound::Lower
+                } else {
+                    Bound::Exact
+                };
+                self.tt.store(
+                    hash,
+                    0,
+                    best_score,
+                    STATIC_EVAL_NONE,
+                    bound,
+                    tt_pv,
+                    best_move,
+                    ply,
+                );
+            }
             return best_score;
         }
 
@@ -1454,15 +1477,17 @@ impl Searcher {
         let mut tt_move = Move::NONE;
         let mut tt_eval: Option<i32> = None;
         let mut tt_pv = false;
-        if let Some(entry) = self.tt.probe(hash, ply) {
-            tt_move = entry.best_move;
-            tt_eval = entry.static_eval;
-            tt_pv = entry.tt_pv;
-            match entry.bound {
-                Bound::Exact => return entry.score,
-                Bound::Lower if entry.score >= beta => return entry.score,
-                Bound::Upper if entry.score <= alpha => return entry.score,
-                _ => {}
+        if USE_TT {
+            if let Some(entry) = self.tt.probe(hash, ply) {
+                tt_move = entry.best_move;
+                tt_eval = entry.static_eval;
+                tt_pv = entry.tt_pv;
+                match entry.bound {
+                    Bound::Exact => return entry.score,
+                    Bound::Lower if entry.score >= beta => return entry.score,
+                    Bound::Upper if entry.score <= alpha => return entry.score,
+                    _ => {}
+                }
             }
         }
 
@@ -1475,17 +1500,19 @@ impl Searcher {
         let packed_stand_pat = raw_stand_pat.clamp(-MATE_THRESHOLD + 1, MATE_THRESHOLD - 1) as i16;
         let stand_pat = self.heuristics.correct_eval(board, raw_stand_pat, pawn_hash, ctx);
         if stand_pat >= beta {
-            self.tt.store(
-                hash,
-                0,
-                stand_pat,
-                packed_stand_pat,
-                Bound::Lower,
-                tt_pv,
-                Move::NONE,
-                ply,
-            );
-            return beta;
+            if USE_TT {
+                self.tt.store(
+                    hash,
+                    0,
+                    stand_pat,
+                    packed_stand_pat,
+                    Bound::Lower,
+                    tt_pv,
+                    Move::NONE,
+                    ply,
+                );
+            }
+            return stand_pat;
         }
         if stand_pat > alpha {
             alpha = stand_pat;
@@ -1528,7 +1555,7 @@ impl Searcher {
 
             self.push_acc(board, ply, mv);
             board.make_move(mv);
-            let score = -self.qsearch(board, ply + 1, qply + 1, -beta, -alpha);
+            let score = -self.qsearch::<USE_TT>(board, ply + 1, qply + 1, -beta, -alpha);
             board.unmake_move(mv);
 
             if self.tm.aborted {
@@ -1545,23 +1572,25 @@ impl Searcher {
                 }
             }
         }
-        let bound = if best_score <= orig_alpha {
-            Bound::Upper
-        } else if best_score >= beta {
-            Bound::Lower
-        } else {
-            Bound::Exact
-        };
-        self.tt.store(
-            hash,
-            0,
-            best_score,
-            packed_stand_pat,
-            bound,
-            tt_pv,
-            best_move,
-            ply,
-        );
+        if USE_TT {
+            let bound = if best_score <= orig_alpha {
+                Bound::Upper
+            } else if best_score >= beta {
+                Bound::Lower
+            } else {
+                Bound::Exact
+            };
+            self.tt.store(
+                hash,
+                0,
+                best_score,
+                packed_stand_pat,
+                bound,
+                tt_pv,
+                best_move,
+                ply,
+            );
+        }
         best_score
     }
 }

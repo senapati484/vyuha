@@ -42,6 +42,10 @@ pub struct GoRequest {
     #[serde(default)]
     pub mistake_elo: u16,
     #[serde(default)]
+    pub elo: u16,
+    #[serde(default)]
+    pub use_elo_curve: bool,
+    #[serde(default)]
     pub want_top_lines: bool,
 }
 
@@ -181,6 +185,7 @@ impl EngineState {
                                 emit_error(&app, format!("illegal target move: {move_uci}"));
                                 continue;
                             };
+                            s.clear_stop_flag();
                             let trace = generate_trace(s, &mut b, target, depth.clamp(1, 3));
                             match serde_json::from_str::<serde_json::Value>(&trace.to_json()) {
                                 Ok(val) => emit_json(
@@ -213,10 +218,21 @@ impl EngineState {
                             };
 
                             let start = Instant::now();
-                            let limited = req.multipv > 1
-                                || req.noise_cp > 0
-                                || req.temp_cp > 0
-                                || req.mistake_elo > 0;
+                            let use_elo = req.use_elo_curve && req.elo >= 100;
+                            let curve_knobs = if use_elo {
+                                Some(StrengthKnobs::from_elo(req.elo.clamp(100, 3200)))
+                            } else {
+                                None
+                            };
+                            let limited = match curve_knobs {
+                                Some(_) => req.elo < 1950,
+                                None => {
+                                    req.multipv > 1
+                                        || req.noise_cp > 0
+                                        || req.temp_cp > 0
+                                        || req.mistake_elo > 0
+                                }
+                            };
 
                             if limited {
                                 let seed = SystemTime::now()
@@ -224,31 +240,48 @@ impl EngineState {
                                     .map(|d| d.as_nanos() as u64)
                                     .unwrap_or(0x5659_5548_4100_0001)
                                     ^ req.req_id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                                let knobs = StrengthKnobs {
-                                    max_depth: if req.max_depth > 0 { req.max_depth } else { 2 },
-                                    max_nodes: req.max_nodes,
-                                    eval_noise_cp: req.noise_cp,
-                                    multipv_count: req.multipv.max(1),
-                                    softmax_temp_cp: req.temp_cp,
-                                    book_max_ply: 0,
-                                    rng_seed: seed,
-                                    mistake_elo: req.mistake_elo,
+                                let mut knobs = if let Some(k) = curve_knobs {
+                                    k
+                                } else if (100..1950).contains(&req.mistake_elo) {
+                                    let mut k = StrengthKnobs::from_elo(req.mistake_elo);
+                                    if req.max_depth > 0 {
+                                        k.max_depth = req.max_depth;
+                                    }
+                                    if req.max_nodes > 0 {
+                                        k.max_nodes = req.max_nodes;
+                                    }
+                                    k
+                                } else {
+                                    StrengthKnobs {
+                                        max_depth: if req.max_depth > 0 { req.max_depth } else { 2 },
+                                        max_nodes: req.max_nodes,
+                                        eval_noise_cp: req.noise_cp,
+                                        multipv_count: req.multipv.max(1),
+                                        softmax_temp_cp: req.temp_cp,
+                                        book_max_ply: 0,
+                                        rng_seed: seed,
+                                        mistake_elo: req.mistake_elo,
+                                        ..StrengthKnobs::default()
+                                    }
                                 };
+                                knobs.rng_seed = seed;
                                 let limits = SearchLimits {
-                                    max_depth: if req.max_depth > 0 {
-                                        Some(req.max_depth)
+                                    max_depth: if knobs.max_depth > 0 {
+                                        Some(knobs.max_depth)
                                     } else {
                                         Some(2)
                                     },
-                                    max_nodes: if req.max_nodes > 0 {
-                                        Some(req.max_nodes)
+                                    max_nodes: if knobs.max_nodes > 0 {
+                                        Some(knobs.max_nodes)
                                     } else {
                                         None
                                     },
                                     ..SearchLimits::default()
                                 };
+                                s.set_stop_flag(Arc::clone(&req_cancel));
                                 let (res, top_raw) =
                                     search_with_strength_candidates(s, &mut board, &limits, &knobs);
+                                s.clear_stop_flag();
                                 if req_cancel.load(Ordering::SeqCst)
                                     || active_worker.load(Ordering::SeqCst) != req.req_id
                                 {
@@ -302,9 +335,13 @@ impl EngineState {
                                 continue;
                             }
 
-                            let depth_cap = if req.max_depth > 0 { req.max_depth } else { 64 };
+                            let (eff_depth, eff_nodes) = match curve_knobs {
+                                Some(k) => (k.max_depth, k.max_nodes),
+                                None => (req.max_depth, req.max_nodes),
+                            };
+                            let depth_cap = if eff_depth > 0 { eff_depth } else { 64 };
                             let think_ms = if req.think_ms > 0 { req.think_ms } else { 700 };
-                            let threads = if req.max_nodes > 0 && req.max_nodes < 10_000 {
+                            let threads = if eff_nodes > 0 && eff_nodes < 10_000 {
                                 1
                             } else {
                                 smp_thread_count()
@@ -312,12 +349,12 @@ impl EngineState {
 
                             let limits = SearchLimits {
                                 max_depth: Some(depth_cap),
-                                max_nodes: if req.max_nodes > 0 {
-                                    Some(req.max_nodes)
+                                max_nodes: if eff_nodes > 0 {
+                                    Some(eff_nodes)
                                 } else {
                                     None
                                 },
-                                movetime_ms: if req.max_nodes > 0 {
+                                movetime_ms: if eff_nodes > 0 {
                                     None
                                 } else {
                                     Some(think_ms)
@@ -351,6 +388,7 @@ impl EngineState {
                                     }),
                                 );
                             });
+                            s.clear_stop_flag();
 
                             if active_worker.load(Ordering::SeqCst) != req.req_id {
                                 continue;

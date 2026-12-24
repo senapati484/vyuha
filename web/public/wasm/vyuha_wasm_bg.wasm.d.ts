@@ -8,9 +8,11 @@ export const vyuhaengine_explain_move: (a: number, b: number, c: number, d: numb
 export const vyuhaengine_fen: (a: number) => [number, number];
 export const vyuhaengine_game_status: (a: number) => [number, number];
 export const vyuhaengine_in_check: (a: number) => number;
+export const vyuhaengine_knobs_for_elo_json: (a: number, b: number) => [number, number];
 export const vyuhaengine_legal_moves_json: (a: number) => [number, number];
 export const vyuhaengine_new: (a: number) => number;
 export const vyuhaengine_new_game: (a: number) => void;
+export const vyuhaengine_search_by_elo: (a: number, b: number, c: bigint) => [number, number];
 export const vyuhaengine_search_limited: (a: number, b: number, c: bigint, d: number, e: number, f: number, g: bigint, h: number) => [number, number];
 export const vyuhaengine_search_step: (a: number, b: number, c: bigint) => [number, number];
 export const vyuhaengine_set_position: (a: number, b: number, c: number, d: number, e: number) => [number, number];

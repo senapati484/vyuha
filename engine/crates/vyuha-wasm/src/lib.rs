@@ -164,7 +164,7 @@ impl VyuhaEngine {
         )
     }
 
-    /// Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
+    /// Runs a strength-limited move selection using MultiPV + blind-spot model + human mixture sampling.
     #[allow(clippy::too_many_arguments)]
     pub fn search_limited(
         &mut self,
@@ -176,22 +176,59 @@ impl VyuhaEngine {
         seed: u64,
         mistake_elo: u16,
     ) -> String {
-        let knobs = StrengthKnobs {
-            max_depth,
-            max_nodes,
-            eval_noise_cp: noise_cp,
-            multipv_count: multipv.max(1),
-            softmax_temp_cp: temp_cp,
-            book_max_ply: 0,
-            rng_seed: seed,
-            mistake_elo,
+        let mut knobs = if (100..1950).contains(&mistake_elo) {
+            StrengthKnobs::from_elo(mistake_elo)
+        } else {
+            StrengthKnobs::full_strength()
         };
+        if max_depth > 0 {
+            knobs.max_depth = max_depth;
+        }
+        if max_nodes > 0 {
+            knobs.max_nodes = max_nodes;
+        }
+        if mistake_elo == 0 {
+            knobs.eval_noise_cp = noise_cp;
+            knobs.multipv_count = multipv.max(1);
+            knobs.softmax_temp_cp = temp_cp;
+            knobs.mistake_elo = 0;
+            knobs.slip_prob_pct = 0;
+        }
+        knobs.rng_seed = seed;
+        self.run_strength_json(&knobs)
+    }
+
+    /// Runs the canonical calibrated `100..=3000+` Elo strength curve directly.
+    pub fn search_by_elo(&mut self, elo: u16, seed: u64) -> String {
+        let mut knobs = StrengthKnobs::from_elo(elo.clamp(100, 3200));
+        knobs.rng_seed = seed;
+        self.run_strength_json(&knobs)
+    }
+
+    /// Returns JSON describing the canonical `StrengthKnobs` for a given `elo` (`100..=3200`).
+    pub fn knobs_for_elo_json(&self, elo: u16) -> String {
+        let k = StrengthKnobs::from_elo(elo.clamp(100, 3200));
+        format!(
+            "{{\"maxDepth\":{},\"maxNodes\":{},\"multipv\":{},\"tempCp\":{},\"slipProbPct\":{},\"maxDropCp\":{},\"tightCapCp\":{},\"slipTempCp\":{},\"bookPly\":{}}}",
+            k.max_depth,
+            k.max_nodes,
+            k.multipv_count,
+            k.softmax_temp_cp,
+            k.slip_prob_pct,
+            k.max_drop_cp,
+            k.tight_cap_cp,
+            k.slip_temp_cp,
+            k.book_max_ply
+        )
+    }
+
+    fn run_strength_json(&mut self, knobs: &StrengthKnobs) -> String {
         let limits = SearchLimits {
-            max_depth: if max_depth > 0 { Some(max_depth) } else { None },
-            max_nodes: if max_nodes > 0 { Some(max_nodes) } else { None },
+            max_depth: if knobs.max_depth > 0 { Some(knobs.max_depth) } else { None },
+            max_nodes: if knobs.max_nodes > 0 { Some(knobs.max_nodes) } else { None },
             ..SearchLimits::default()
         };
-        let (res, top_raw) = search_with_strength_candidates(&mut self.searcher, &mut self.board, &limits, &knobs);
+        let (res, top_raw) = search_with_strength_candidates(&mut self.searcher, &mut self.board, &limits, knobs);
         let mate_json = match score_to_mate_moves(res.score) {
             Some(m) => m.to_string(),
             None => "null".to_string(),

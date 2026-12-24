@@ -1,11 +1,11 @@
-//! Trains Vyuha's NNUE v2 (`(768x4hm -> 256) x 2 -> 8` SCReLU with `l0f` factoriser)
-//! strictly from random weights using `jw1912/bullet`.
+//! Trains Vyuha's NNUE (`(768x4hm -> H) x 2 -> 8` SCReLU with `l0f` factoriser; default `H = 256`,
+//! configurable via `--hidden 384|512`) strictly from random weights using `jw1912/bullet`.
 //!
-//! Byte layout saved in `quantised.bin` (1,581,584 bytes, or 64-byte padded 1,581,632):
-//! - `l0w`: `[i16; 4 * 768 * 256]` (factoriser `l0f` merged in, quantised `QA = 255`)
-//! - `l0b`: `[i16; 256]`           (quantised `QA = 255`)
-//! - `l1w`: `[i16; 8 * 2 * 256]`   (transposed per output bucket, quantised `QB = 64`)
-//! - `l1b`: `[i16; 8]`             (quantised `QA * QB`)
+//! Byte layout saved in `quantised.bin` (padded to 64-byte `"bullet"` alignment):
+//! - `l0w`: `[i16; 4 * 768 * H]` (factoriser `l0f` merged in, quantised `QA = 255`)
+//! - `l0b`: `[i16; H]`           (quantised `QA = 255`)
+//! - `l1w`: `[i16; 8 * 2 * H]`   (transposed per output bucket, quantised `QB = 64`)
+//! - `l1b`: `[i16; 8]`           (quantised `QA * QB`)
 
 use bullet_lib::{
     game::{
@@ -24,7 +24,7 @@ use bullet_lib::{
     value::{loader, ValueTrainerBuilder},
 };
 
-const HIDDEN_SIZE: usize = 256;
+const DEFAULT_HIDDEN_SIZE: usize = 256;
 const NUM_OUTPUT_BUCKETS: usize = 8;
 const SCALE: i32 = 400;
 const QA: i16 = 255;
@@ -59,6 +59,7 @@ fn main() {
     let mut wdl_value: f32 = 0.10;
     let mut save_rate: usize = 6;
     let mut queue_size: usize = 16;
+    let mut hidden_size: usize = DEFAULT_HIDDEN_SIZE;
 
     let mut i = 1;
     while i < args.len() {
@@ -117,6 +118,12 @@ fn main() {
                     i += 1;
                 }
             }
+            "--hidden" => {
+                if let Some(v) = args.get(i + 1).and_then(|s| s.parse().ok()) {
+                    hidden_size = v;
+                    i += 1;
+                }
+            }
             other if !other.starts_with('-') => data_paths.push(other.to_string()),
             other => {
                 eprintln!("Unknown trainer flag: {other}");
@@ -131,7 +138,7 @@ fn main() {
     }
     let path_refs: Vec<&str> = data_paths.iter().map(|s| s.as_str()).collect();
     println!(
-        "Training {net_id}: (768x{NUM_INPUT_BUCKETS}hm -> {HIDDEN_SIZE})x2 -> {NUM_OUTPUT_BUCKETS} | data={path_refs:?}"
+        "Training {net_id}: (768x{NUM_INPUT_BUCKETS}hm -> {hidden_size})x2 -> {NUM_OUTPUT_BUCKETS} | wdl={wdl_value} lr={initial_lr} sb={end_superbatch} | data={path_refs:?}"
     );
 
     let mut trainer = ValueTrainerBuilder::default()
@@ -154,13 +161,13 @@ fn main() {
         ])
         .loss_fn(|output, target| output.sigmoid().squared_error(target))
         .build(|builder, stm_inputs, ntm_inputs, output_buckets| {
-            let l0f = builder.new_weights("l0f", Shape::new(HIDDEN_SIZE, 768), InitSettings::Zeroed);
+            let l0f = builder.new_weights("l0f", Shape::new(hidden_size, 768), InitSettings::Zeroed);
             let expanded_factoriser = l0f.repeat(NUM_INPUT_BUCKETS);
 
-            let mut l0 = builder.new_affine("l0", 768 * NUM_INPUT_BUCKETS, HIDDEN_SIZE);
+            let mut l0 = builder.new_affine("l0", 768 * NUM_INPUT_BUCKETS, hidden_size);
             l0.weights = l0.weights + expanded_factoriser;
 
-            let l1 = builder.new_affine("l1", 2 * HIDDEN_SIZE, NUM_OUTPUT_BUCKETS);
+            let l1 = builder.new_affine("l1", 2 * hidden_size, NUM_OUTPUT_BUCKETS);
 
             let stm_hidden = l0.forward(stm_inputs).screlu();
             let ntm_hidden = l0.forward(ntm_inputs).screlu();

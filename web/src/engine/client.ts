@@ -62,6 +62,8 @@ function createTauriEngineClient(): EngineClient {
                 multipv: msg.multipv ?? 1,
                 tempCp: msg.tempCp ?? 0,
                 mistakeElo: msg.mistakeElo ?? 0,
+                elo: msg.elo ?? 0,
+                useEloCurve: Boolean(msg.useEloCurve),
                 wantTopLines: Boolean(msg.wantTopLines),
               },
             });
@@ -110,7 +112,7 @@ function createTauriEngineClient(): EngineClient {
 }
 
 function createWebWorkerClient(): EngineClient {
-  const worker = new Worker("/workers/engine-worker.js", { type: "module" });
+  const worker = new Worker("/workers/engine-worker.js?v=3", { type: "module" });
   const client: EngineClient = {
     isNative: false,
     onmessage: null,

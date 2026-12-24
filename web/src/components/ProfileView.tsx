@@ -36,6 +36,7 @@ import { EditProfileModal } from "./EditProfileModal";
 import { RatingTrendChart } from "./RatingTrendChart";
 import { ChessPiece } from "./pieces";
 import { VYUHA_COACHES } from "@/data/coaches";
+import { CUSTOM_VYUHA_BOT_ID, createCustomVyuhaBot } from "@/engine/protocol";
 import { ALL_PLAYABLE_BOTS, TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 import {
   AWARD_CATEGORY_META,
@@ -134,6 +135,9 @@ function outcomeMeta(g: CloudSavedGame): {
 }
 
 function matchBotFromName(name: string, botId?: string) {
+  if (botId === CUSTOM_VYUHA_BOT_ID || name.trim().toLowerCase() === "vyuha") {
+    return createCustomVyuhaBot(1200);
+  }
   if (botId) {
     const clean = botId.replace(/^(coach|legend)_/, "").split("_")[0];
     const direct = ALL_PLAYABLE_BOTS.find(

@@ -3,11 +3,18 @@
 import React, { useState } from "react";
 import { ArrowLeft, ChevronDown, GraduationCap, Star } from "lucide-react";
 import { CharacterAvatar } from "./CharacterAvatar";
+import { EloSlider } from "./EloSlider";
 import { TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { ChessPiece } from "./pieces";
 import { TactileToggle } from "./TactileToggle";
 import { CoachProfile, VYUHA_COACHES } from "@/data/coaches";
-import { LADDER_BOTS, StrengthConfig } from "@/engine/protocol";
+import {
+  CUSTOM_VYUHA_BOT_ID,
+  LADDER_BOTS,
+  StrengthConfig,
+  createCustomVyuhaBot,
+  tierLabelForElo,
+} from "@/engine/protocol";
 import { BotProgressEntry } from "@/lib/onlineTypes";
 import { PieceSetId } from "@/lib/preferences";
 
@@ -38,6 +45,7 @@ export const TOTAL_BOT_COUNT = ALL_PLAYABLE_BOTS.length;
 
 interface PlayBotsPanelProps {
   selectedBot: StrengthConfig;
+  customVyuhaElo: number;
   color: "w" | "b" | "random";
   tc: TimeControl;
   adaptive: boolean;
@@ -45,6 +53,7 @@ interface PlayBotsPanelProps {
   botProgress: Record<string, BotProgressEntry>;
   onBack: () => void;
   onSelectBot: (b: StrengthConfig) => void;
+  onCustomVyuhaElo: (elo: number) => void;
   onColor: (c: "w" | "b" | "random") => void;
   onTc: (tc: TimeControl) => void;
   onAdaptive: (v: boolean) => void;
@@ -61,6 +70,7 @@ const BOT_TIERS = [
 
 export function PlayBotsPanel({
   selectedBot,
+  customVyuhaElo,
   color,
   tc,
   adaptive,
@@ -68,6 +78,7 @@ export function PlayBotsPanel({
   botProgress,
   onBack,
   onSelectBot,
+  onCustomVyuhaElo,
   onColor,
   onTc,
   onAdaptive,
@@ -85,7 +96,8 @@ export function PlayBotsPanel({
     });
   };
 
-  const earned = botProgress[selectedBot.id]?.stars ?? 0;
+  const isCustomVyuha = selectedBot.id === CUSTOM_VYUHA_BOT_ID;
+  const earned = isCustomVyuha ? 0 : (botProgress[selectedBot.id]?.stars ?? 0);
 
   return (
     <div className="anim-panel-reveal flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
@@ -121,18 +133,20 @@ export function PlayBotsPanel({
                 {selectedBot.elo}
               </span>
             </div>
-            <div className="flex shrink-0 items-center gap-0.5" aria-label={`${earned} of 3 stars`}>
-              {[1, 2, 3].map((n) => (
-                <Star
-                  key={n}
-                  className={`h-3 w-3 ${
-                    n <= earned
-                      ? "fill-amber-400 text-amber-400"
-                      : "text-slate-300 dark:text-slate-600"
-                  }`}
-                />
-              ))}
-            </div>
+            {!isCustomVyuha && (
+              <div className="flex shrink-0 items-center gap-0.5" aria-label={`${earned} of 3 stars`}>
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    className={`h-3 w-3 ${
+                      n <= earned
+                        ? "fill-amber-400 text-amber-400"
+                        : "text-slate-300 dark:text-slate-600"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
           <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
             {selectedBot.style}
@@ -146,17 +160,17 @@ export function PlayBotsPanel({
       {/* Collapsible Legend Coaches + 5-Tier Bot Avatar Grids */}
       <div className="-mx-0.5 flex-1 space-y-2 overflow-y-auto px-0.5 py-0.5">
         {/* Legend Coaches Section (playable both as bots & in Coach Mode) */}
-        <div className="overflow-hidden rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+        <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)]/35">
           <button
             type="button"
             onClick={() => toggleTier("legends")}
-            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-bold text-emerald-900 hover:bg-emerald-500/10 dark:text-emerald-200"
+            className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-[var(--surface-subtle)]/60"
           >
             <span className="flex items-center gap-1.5">
-              <GraduationCap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <GraduationCap className="h-3.5 w-3.5 text-[var(--accent-jade-solid)] dark:text-[var(--accent-jade)]" />
               World Champions &amp; Coaches
             </span>
-            <span className="flex items-center gap-1.5 font-mono text-[10px] text-emerald-700 tabular-nums dark:text-emerald-300">
+            <span className="flex items-center gap-1.5 font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
               {LEGEND_BOTS.length} legends
               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openTiers.has("legends") ? "rotate-180" : ""}`} />
             </span>
@@ -272,6 +286,49 @@ export function PlayBotsPanel({
             </div>
           );
         })}
+
+        {/* Adjustable Vyuha Engine Bot (100–3000 Elo slider) */}
+        <div
+          className={`rounded-xl p-3 transition-colors ${
+            isCustomVyuha
+              ? "bg-emerald-500/[0.06] ring-2 ring-inset ring-[var(--accent-jade)]"
+              : "bg-[var(--surface-subtle)]/55 ring-1 ring-inset ring-[var(--border-hairline)] hover:bg-[var(--surface-subtle)]/80"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => onSelectBot(createCustomVyuhaBot(customVyuhaElo))}
+            className="flex w-full items-center gap-2.5 text-left"
+          >
+            <CharacterAvatar
+              seed={CUSTOM_VYUHA_BOT_ID}
+              accent="#0a7459"
+              size="md"
+              label={`Vyuha (${customVyuhaElo})`}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-bold tracking-[-0.01em]">Vyuha</span>
+                <span className="rounded-md bg-[var(--accent-jade-solid)] px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-white tabular-nums">
+                  {customVyuhaElo}
+                </span>
+              </div>
+              <p className="text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+                {tierLabelForElo(customVyuhaElo)} · Adjustable
+              </p>
+            </div>
+          </button>
+
+          <div className="mt-2.5">
+            <EloSlider
+              value={customVyuhaElo}
+              onChange={(next) => {
+                onCustomVyuhaElo(next);
+                onSelectBot(createCustomVyuhaBot(next));
+              }}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Expandable Match Options */}
@@ -345,7 +402,7 @@ export function PlayBotsPanel({
           onClick={onStart}
           className="instrument-cta w-full rounded-xl py-2.5 text-sm font-bold"
         >
-          Play {selectedBot.name}
+          Play {isCustomVyuha ? `Vyuha · ${selectedBot.elo}` : selectedBot.name}
         </button>
       </div>
     </div>

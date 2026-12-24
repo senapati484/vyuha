@@ -94,25 +94,45 @@ pub fn blind_spot_probability(board: &Board, mv: Move, spots: &BlindSpots) -> f6
 }
 
 /// Applies blind-spot masking to sorted root `candidates`.
-/// Never leaves the candidate list empty and caps worst-blunder gap for >= 1200 bots.
+/// Never drops mate-in-1 for >= 700 Elo, never leaves the candidate list empty,
+/// and enforces realistic Elo-scaled centipawn blunder caps.
 pub fn apply_mistake_model(
     board: &Board,
     candidates: &[RootCandidate],
     elo: u16,
     seed: u64,
+    max_drop_override: u16,
 ) -> Vec<RootCandidate> {
     if elo >= 1900 || candidates.len() <= 1 {
         return candidates.to_vec();
     }
-    let spots = BlindSpots::for_elo(elo);
-    let max_drop = if elo >= 1400 {
-        320
-    } else if elo >= 1000 {
-        500
-    } else {
-        900
-    };
     let best_score = candidates[0].score;
+    // Never mask a forced mate-in-1 for developing players (>= 700 Elo).
+    if elo >= 700 && best_score >= crate::score::MATE_THRESHOLD - 1 {
+        return vec![candidates[0]];
+    }
+
+    let spots = BlindSpots::for_elo(elo);
+    let max_drop = if max_drop_override > 0 {
+        max_drop_override as i32
+    } else if elo >= 1500 {
+        190
+    } else if elo >= 1200 {
+        260
+    } else if elo >= 850 {
+        340
+    } else if elo >= 550 {
+        520
+    } else {
+        950
+    };
+
+    // Obvious tactical recapture / hanging queen-rook capture: dramatically lower blind-spot rate for >= 700 Elo.
+    let second_score = candidates.get(1).map(|c| c.score).unwrap_or(-30_000);
+    let obvious_capture = elo >= 700
+        && candidates[0].mv.is_capture()
+        && (best_score - second_score) >= 180;
+    let spot_scale = if obvious_capture { 0.2 } else { 1.0 };
 
     let mut state = if seed == 0 { 0xCAFE_BABE_1234_5678 } else { seed };
     let mut next_unit = || {
@@ -123,22 +143,37 @@ pub fn apply_mistake_model(
         ((z ^ (z >> 31)) >> 11) as f64 * (1.0 / ((1u64 << 53) as f64))
     };
 
-    let filtered: Vec<RootCandidate> = candidates
+    let pool_limit = if elo < 600 { 28 } else if elo < 1000 { 16 } else { 12 };
+    let within_drop: Vec<RootCandidate> = candidates
         .iter()
         .copied()
-        .take(8)
+        .take(pool_limit)
+        .filter(|c| best_score - c.score <= max_drop)
+        .collect();
+    let pool = if within_drop.is_empty() {
+        vec![candidates[0]]
+    } else {
+        within_drop
+    };
+
+    let filtered: Vec<RootCandidate> = pool
+        .iter()
+        .copied()
         .filter(|c| {
-            let p_miss = blind_spot_probability(board, c.mv, &spots);
+            // Never blind-spot the only move that keeps the position alive (>250cp worse otherwise).
+            if pool.len() == 1 {
+                return true;
+            }
+            let p_miss = blind_spot_probability(board, c.mv, &spots) * spot_scale;
             if p_miss <= 0.0 {
                 return true;
             }
             next_unit() >= p_miss
         })
-        .filter(|c| best_score - c.score <= max_drop)
         .collect();
 
     if filtered.is_empty() {
-        candidates.iter().copied().take(3).collect()
+        pool.into_iter().take(2).collect()
     } else {
         filtered
     }

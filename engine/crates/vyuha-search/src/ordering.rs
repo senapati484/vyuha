@@ -22,7 +22,7 @@ const PAWN_HIST_MASK: usize = PAWN_HIST_SIZE - 1;
 const CORR_TABLE_SIZE: usize = 16_384;
 const CORR_MASK: usize = CORR_TABLE_SIZE - 1;
 const CORR_SCALE: i32 = 256;
-const CORR_MAX: i32 = CORR_SCALE * 32;
+const CORR_MAX: i32 = CORR_SCALE * 96;
 
 /// Encodes `(Color, Piece)` into `0..12` (`12` = none/sentinel).
 #[inline(always)]
@@ -353,9 +353,9 @@ impl MoveHeuristics {
         } else {
             0
         };
-        let adj = ((p_corr * 5 + np_corr * 3 + min_corr * 2 + maj_corr * 2 + c_corr * 2)
-            / (CORR_SCALE * 8))
-            .clamp(-220, 220);
+        let adj = ((p_corr * 5 + np_corr * 3 + min_corr * 2 + maj_corr * 2 + c_corr * 3)
+            / (CORR_SCALE * 10))
+            .clamp(-180, 180);
         (raw_eval + adj).clamp(-MATE_THRESHOLD + 1, MATE_THRESHOLD - 1)
     }
 

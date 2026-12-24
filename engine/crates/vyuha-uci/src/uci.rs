@@ -218,7 +218,7 @@ pub fn apply_option(options: &mut UciOptions, searcher: &mut Searcher, line: &st
         }
         "uci_elo" => {
             if let Ok(elo) = value.parse::<u16>() {
-                options.uci_elo = elo.clamp(250, 3200);
+                options.uci_elo = elo.clamp(100, 3200);
                 options.custom_knobs = None;
             }
         }
@@ -274,7 +274,7 @@ pub fn print_uci_id<W: Write>(out: &mut W) -> io::Result<()> {
     writeln!(out, "option name Move Overhead type spin default 20 min 0 max 500")?;
     writeln!(out, "option name MultiPV type spin default 1 min 1 max 10")?;
     writeln!(out, "option name UCI_LimitStrength type check default false")?;
-    writeln!(out, "option name UCI_Elo type spin default 1500 min 250 max 3200")?;
+    writeln!(out, "option name UCI_Elo type spin default 1500 min 100 max 3200")?;
     writeln!(out, "option name SkillDepth type spin default 0 min 0 max 64")?;
     writeln!(out, "option name SkillNodes type spin default 0 min 0 max 10000000")?;
     writeln!(out, "option name SkillNoise type spin default 0 min 0 max 1000")?;
@@ -357,7 +357,19 @@ pub fn run_uci_loop() {
                 s.set_stop_flag(flag_clone);
 
                 worker = Some(thread::spawn(move || {
-                    let res = if let Some(k) = knobs {
+                    let is_unrestricted = match &knobs {
+                        None => true,
+                        Some(k) => {
+                            k.max_depth == 0
+                                && k.max_nodes == 0
+                                && k.multipv_count <= 1
+                                && k.eval_noise_cp == 0
+                                && k.softmax_temp_cp == 0
+                                && k.slip_prob_pct == 0
+                        }
+                    };
+                    let res = if !is_unrestricted {
+                        let k = knobs.unwrap();
                         let r = search_with_strength(&mut s, &mut b_clone, &limits, &k);
                         let line = format_info(&SearchInfo {
                             depth: r.depth,

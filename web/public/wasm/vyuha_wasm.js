@@ -110,6 +110,23 @@ export class VyuhaEngine {
         return ret !== 0;
     }
     /**
+     * Returns JSON describing the canonical `StrengthKnobs` for a given `elo` (`100..=3200`).
+     * @param {number} elo
+     * @returns {string}
+     */
+    knobs_for_elo_json(elo) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.vyuhaengine_knobs_for_elo_json(this.__wbg_ptr, elo);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * Sorted JSON array of all strictly legal UCI moves from the current position.
      * @returns {string}
      */
@@ -138,7 +155,25 @@ export class VyuhaEngine {
         wasm.vyuhaengine_new_game(this.__wbg_ptr);
     }
     /**
-     * Runs a strength-limited move selection using MultiPV + blind-spot model + softmax sampling.
+     * Runs the canonical calibrated `100..=3000+` Elo strength curve directly.
+     * @param {number} elo
+     * @param {bigint} seed
+     * @returns {string}
+     */
+    search_by_elo(elo, seed) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.vyuhaengine_search_by_elo(this.__wbg_ptr, elo, seed);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Runs a strength-limited move selection using MultiPV + blind-spot model + human mixture sampling.
      * @param {number} max_depth
      * @param {bigint} max_nodes
      * @param {number} noise_cp
