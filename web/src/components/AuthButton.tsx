@@ -97,7 +97,7 @@ export function AuthButton({ profile, loading, onSignIn, onSignOut }: AuthButton
             referrerPolicy="no-referrer"
           />
         ) : (
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-600 text-[10px] font-bold text-white">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-jade-solid)] text-[10px] font-bold text-white">
             {profile.displayName.slice(0, 1).toUpperCase()}
           </span>
         )}
@@ -122,7 +122,7 @@ export function AuthButton({ profile, loading, onSignIn, onSignOut }: AuthButton
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-sm font-bold text-white">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-jade-solid)] text-sm font-bold text-white">
                 {profile.displayName.slice(0, 1).toUpperCase()}
               </span>
             )}

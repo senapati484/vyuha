@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { ChessPiece } from "./pieces";
+import { TactileToggle } from "./TactileToggle";
 import { StrengthConfig } from "@/engine/protocol";
 import { ALL_PLAYABLE_BOTS, TOTAL_BOT_COUNT } from "./PlayBotsPanel";
 
@@ -257,22 +258,11 @@ export function NewGameModal({
               Tunes Elo up to ±50/move within ±300 of {bot.elo}
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={adaptive}
-            aria-label="Adaptive strength"
-            onClick={() => onAdaptive(!adaptive)}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ${
-              adaptive ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-            }`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
-                adaptive ? "translate-x-[18px]" : "translate-x-[3px]"
-              }`}
-            />
-          </button>
+          <TactileToggle
+            label="Adaptive strength"
+            checked={adaptive}
+            onToggle={() => onAdaptive(!adaptive)}
+          />
         </div>
 
         <div className="mt-4 flex gap-2">
@@ -286,7 +276,7 @@ export function NewGameModal({
           <button
             type="button"
             onClick={onStart}
-            className="btn-tactile flex-[1.35] rounded-xl bg-emerald-600 py-2.5 text-sm font-bold tracking-[-0.01em] text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
+            className="instrument-cta flex-[1.35] rounded-xl py-2.5 text-sm font-bold tracking-[-0.01em]"
           >
             Play {bot.name} · {bot.elo}
           </button>

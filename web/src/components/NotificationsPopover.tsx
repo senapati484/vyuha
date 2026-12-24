@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Bell, CheckCheck, Swords, UserCheck, UserPlus, X } from "lucide-react";
+import { TactileToggle } from "./TactileToggle";
 import {
   deleteNotification,
   markAllNotificationsRead,
@@ -55,7 +56,7 @@ export function NotificationsPopover({
     <div
       role="dialog"
       aria-label="Notifications"
-      className="anim-panel-reveal flex w-[312px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-2xl"
+      className="anim-panel-reveal flex w-[312px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.62)]"
     >
       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-2.5">
         <span className="text-xs font-bold">Notifications</span>
@@ -82,7 +83,7 @@ export function NotificationsPopover({
               void onSignIn();
               onClose();
             }}
-            className="btn-tactile w-full rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-500"
+            className="instrument-cta w-full rounded-xl py-2 font-bold"
           >
             Sign in with Google
           </button>
@@ -103,7 +104,7 @@ export function NotificationsPopover({
                         <Swords className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                         <span className="truncate">{ch.fromName} challenged you</span>
                       </span>
-                      <span className="shrink-0 font-mono text-[9.5px] font-normal text-slate-500 dark:text-slate-400">
+                      <span className="shrink-0 font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
                         {relTime(ch.createdAt)}
                       </span>
                     </div>
@@ -117,7 +118,7 @@ export function NotificationsPopover({
                           onAcceptChallenge(ch.inviteCode, ch.id);
                           onClose();
                         }}
-                        className="btn-tactile flex-1 rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                        className="instrument-cta flex-1 rounded-lg py-1.5 text-[11px] font-bold"
                       >
                         Accept &amp; Play
                       </button>
@@ -171,7 +172,7 @@ export function NotificationsPopover({
                           </button>
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-2">
-                          <span className="font-mono text-[9.5px] text-slate-500 dark:text-slate-400">
+                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                             {relTime(n.createdAt)}
                           </span>
                           <div className="flex items-center gap-2">
@@ -222,22 +223,11 @@ export function NotificationsPopover({
             <span className="font-medium text-slate-600 dark:text-slate-300">
               Only show unread
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={onlyUnread}
-              aria-label="Only show unread notifications"
-              onClick={() => setOnlyUnread((v) => !v)}
-              className={`relative inline-flex h-4 w-8 items-center rounded-full transition-colors ${
-                onlyUnread ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-              }`}
-            >
-              <span
-                className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
-                  onlyUnread ? "translate-x-[18px]" : "translate-x-[2px]"
-                }`}
-              />
-            </button>
+            <TactileToggle
+              label="Only show unread notifications"
+              checked={onlyUnread}
+              onToggle={() => setOnlyUnread((v) => !v)}
+            />
           </div>
         </>
       )}

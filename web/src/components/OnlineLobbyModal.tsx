@@ -276,7 +276,7 @@ export function OnlineLobbyModal({
             <button
               type="button"
               onClick={() => void onSignIn()}
-              className="btn-tactile rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
+              className="instrument-cta rounded-xl px-5 py-2.5 text-sm font-bold"
             >
               Continue with Google
             </button>
@@ -332,7 +332,7 @@ export function OnlineLobbyModal({
                         }`}
                       >
                         <div className="font-mono text-xs font-bold tabular-nums">{preset.label}</div>
-                        <div className="text-[9.5px] opacity-70">{preset.cat}</div>
+                        <div className="text-[10px] opacity-70">{preset.cat}</div>
                       </button>
                     ))}
                   </div>
@@ -359,7 +359,7 @@ export function OnlineLobbyModal({
                   <button
                     type="button"
                     onClick={() => void handleStartQueue()}
-                    className="btn-tactile w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
+                    className="instrument-cta w-full rounded-xl py-3 text-sm font-bold"
                   >
                     Find {selTc.label} Opponent
                   </button>
@@ -434,7 +434,7 @@ export function OnlineLobbyModal({
                             setCreatedGameId(null);
                             void handleCancelQueue().then(() => onEnterGame(gid));
                           }}
-                          className="btn-tactile flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 py-1.5 font-bold text-white"
+                          className="instrument-cta flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 font-bold"
                         >
                           <Link2 className="h-3.5 w-3.5" /> Enter room
                         </button>
@@ -445,7 +445,7 @@ export function OnlineLobbyModal({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleCreateInvite()}
-                      className="btn-tactile w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      className="instrument-cta w-full rounded-xl py-2.5 text-xs font-bold disabled:opacity-50"
                     >
                       {busy ? "Creating…" : "Create Invite Link"}
                     </button>

@@ -865,7 +865,7 @@ export function ChessBoard({
               {/* Coordinates (Inside mode) */}
               {effectiveCoordMode === "inside" && col === 0 && (
                 <span
-                  className="pointer-events-none absolute left-[3px] top-[2px] z-[6] font-mono text-[9.5px] font-bold leading-none opacity-85"
+                  className="pointer-events-none absolute left-[3px] top-[2px] z-[6] font-mono text-[10px] font-bold leading-none opacity-85"
                   style={{ color: labelColor }}
                 >
                   {orientation === "w" ? RANKS[row] : RANKS[7 - row]}
@@ -873,7 +873,7 @@ export function ChessBoard({
               )}
               {effectiveCoordMode === "inside" && row === 7 && (
                 <span
-                  className="pointer-events-none absolute bottom-[2px] right-[3px] z-[6] font-mono text-[9.5px] font-bold leading-none opacity-85"
+                  className="pointer-events-none absolute bottom-[2px] right-[3px] z-[6] font-mono text-[10px] font-bold leading-none opacity-85"
                   style={{ color: labelColor }}
                 >
                   {orientation === "w" ? FILES[col] : FILES[7 - col]}
@@ -1083,7 +1083,7 @@ export function ChessBoard({
           }}
           className="anim-backdrop-in absolute inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px]"
         >
-          <div className="anim-modal-in flex items-center gap-2 rounded-2xl bg-white p-3 shadow-2xl ring-1 ring-black/10 dark:bg-[#161e2e] dark:ring-white/10">
+          <div className="anim-modal-in flex items-center gap-2 rounded-2xl bg-white p-3 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.62)] ring-1 ring-black/10 dark:bg-[#161e2e] dark:ring-white/10">
             {(["q", "r", "b", "n"] as const).map((promo) => (
               <button
                 key={promo}

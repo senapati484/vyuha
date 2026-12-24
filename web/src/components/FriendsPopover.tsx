@@ -175,7 +175,7 @@ export function FriendsPopover({
     <div
       role="dialog"
       aria-label="Friends"
-      className="anim-panel-reveal flex w-[312px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-2xl"
+      className="anim-panel-reveal flex w-[312px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.62)]"
     >
       {/* Tab Header */}
       <div
@@ -209,7 +209,7 @@ export function FriendsPopover({
         >
           Requests
           {incoming.length > 0 && (
-            <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-white tabular-nums">
+            <span className="rounded-full bg-[var(--accent-jade-solid)] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white tabular-nums">
               {incoming.length}
             </span>
           )}
@@ -227,7 +227,7 @@ export function FriendsPopover({
               void onSignIn();
               onClose();
             }}
-            className="btn-tactile w-full rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-500"
+            className="instrument-cta w-full rounded-xl py-2 font-bold"
           >
             Sign in with Google
           </button>
@@ -368,8 +368,8 @@ export function FriendsPopover({
             {/* Global Player Discovery when searching */}
             {trimmed && (
               <div className="mt-2 border-t border-[var(--border-hairline)] pt-2">
-                <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  {searching ? "Searching players..." : "Add Players"}
+                <div className="px-2 pb-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {searching ? "Searching players..." : "Add players"}
                 </div>
                 {discoverResults.length === 0 && !searching && (
                   <p className="px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -410,7 +410,7 @@ export function FriendsPopover({
                         <button
                           type="button"
                           onClick={() => setTab("requests")}
-                          className="btn-tactile rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white"
+                          className="instrument-cta rounded-lg px-2 py-1 text-[10px] font-bold"
                         >
                           Respond
                         </button>
@@ -423,7 +423,7 @@ export function FriendsPopover({
                           type="button"
                           aria-label={`Send friend request to ${u.displayName}`}
                           onClick={() => void handleSend(u)}
-                          className="btn-tactile flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+                          className="btn-tactile flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-[var(--accent-jade-solid)] hover:text-white dark:text-emerald-300"
                         >
                           <UserPlus className="h-3 w-3" />
                           Add
@@ -451,7 +451,7 @@ export function FriendsPopover({
         <div className="max-h-[380px] space-y-3 overflow-y-auto p-2.5">
           {/* Incoming Requests */}
           <div>
-            <div className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <div className="px-1.5 pb-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               Incoming ({incoming.length})
             </div>
             {incoming.length === 0 ? (
@@ -492,7 +492,7 @@ export function FriendsPopover({
                             .then(() => showToast(`Added ${req.fromName}!`))
                             .catch((e) => showToast(e instanceof Error ? e.message : "Failed to accept.", "err"))
                         }
-                        className="btn-tactile rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-500"
+                        className="instrument-cta rounded-lg p-1.5"
                       >
                         <Check className="h-3.5 w-3.5" />
                       </button>
@@ -518,7 +518,7 @@ export function FriendsPopover({
           {/* Sent Requests */}
           {sent.length > 0 && (
             <div className="border-t border-[var(--border-hairline)] pt-2">
-              <div className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              <div className="px-1.5 pb-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 Sent ({sent.length})
               </div>
               <div className="space-y-1">

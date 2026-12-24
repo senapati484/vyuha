@@ -73,7 +73,7 @@ export function QuickMenuPopover({
     <div
       role="menu"
       aria-label="Quick settings"
-      className="anim-panel-reveal w-[216px] overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-1.5 shadow-2xl"
+      className="anim-panel-reveal w-[216px] overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.62)]"
     >
       {rows.map(({ label, Icon, action }) => (
         <button

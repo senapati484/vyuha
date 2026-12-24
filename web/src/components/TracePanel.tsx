@@ -83,13 +83,13 @@ export function TracePanel({ trace, loading, onExplainLatest, canExplain }: Trac
             Play a move to inspect tactical threats, candidate lines, and positional shifts.
           </p>
           {canExplain && onExplainLatest && (
-            <button
-              type="button"
-              onClick={onExplainLatest}
-              className="btn-tactile rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.16)] hover:bg-emerald-500"
-            >
-              Explain latest move
-            </button>
+          <button
+            type="button"
+            onClick={onExplainLatest}
+            className="instrument-cta rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+          >
+            Explain latest move
+          </button>
           )}
         </div>
       )}
@@ -97,7 +97,7 @@ export function TracePanel({ trace, loading, onExplainLatest, canExplain }: Trac
       {!loading && trace && (
         <div key={trace.bestMove + trace.score} className="anim-panel-reveal space-y-4">
           {/* Editorial annotation line — zero nested card box */}
-          <p className="border-l-2 border-emerald-600/80 pl-3 text-[13px] leading-relaxed text-slate-800 dark:border-emerald-500/75 dark:text-slate-100">
+          <p className="border-l border-[var(--accent-jade)] pl-3 text-[13px] leading-relaxed text-slate-800 dark:text-slate-100">
             {humanizeTraceSummary(trace.summary)}
           </p>
 

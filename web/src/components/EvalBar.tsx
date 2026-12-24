@@ -84,11 +84,13 @@ export function EvalBar({
           transition: "transform 360ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
       />
-      {/* Equilibrium midpoint tick */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-slate-500/45"
-      />
+      {/* Equilibrium midpoint tick (hidden when the boundary already marks 50/50) */}
+      {Math.abs(whitePct - 50) > 1 && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-slate-500/45"
+        />
+      )}
       <span
         className={`pointer-events-none absolute inset-x-0 hidden text-center font-mono text-[10px] font-bold leading-none tracking-tight tabular-nums sm:block ${
           whiteAdvantage

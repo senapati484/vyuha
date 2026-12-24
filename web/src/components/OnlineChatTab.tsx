@@ -46,7 +46,7 @@ export function OnlineChatTab({ messages, myUid, onSend }: OnlineChatTabProps) {
                 <span
                   className={`max-w-[85%] rounded-xl px-2.5 py-1.5 leading-snug ${
                     mine
-                      ? "bg-emerald-600 text-white"
+                      ? "bg-[var(--accent-jade-solid)] text-white"
                       : "bg-[var(--surface-subtle)] text-slate-800 dark:text-slate-100"
                   }`}
                 >
@@ -77,7 +77,7 @@ export function OnlineChatTab({ messages, myUid, onSend }: OnlineChatTabProps) {
           onClick={() => void submit()}
           disabled={!draft.trim()}
           aria-label="Send message"
-          className="btn-tactile rounded-xl bg-emerald-600 px-3 py-1.5 text-white hover:bg-emerald-500 disabled:opacity-40"
+          className="instrument-cta rounded-xl px-3 py-1.5 disabled:opacity-40"
         >
           <Send className="h-3.5 w-3.5" />
         </button>

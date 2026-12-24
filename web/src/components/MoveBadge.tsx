@@ -101,7 +101,7 @@ export function MoveBadge({ classification, size = "sm", className = "" }: MoveB
       ? "h-6 w-6 text-[10px] shadow-[0_3px_8px_rgba(0,0,0,0.45)] ring-2 ring-white/90"
       : size === "md"
       ? "h-6 w-6 text-[10px] ring-1 ring-white/25"
-      : "h-4 w-4 text-[8.5px]";
+      : "h-[18px] w-[18px] text-[10px]";
 
   return (
     <span

@@ -97,7 +97,7 @@ export function PlayHubCard({
               key={title}
               type="button"
               onClick={onClick}
-              className="instrument-row group flex w-full items-center gap-3 px-3 py-2.5 text-left"
+              className="instrument-row group flex w-full items-center gap-3 px-3 py-2 text-left"
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-subtle)] text-slate-700 transition-colors group-hover:text-emerald-700 dark:text-slate-300 dark:group-hover:text-emerald-400">
                 <Icon className="h-4 w-4" />
@@ -116,7 +116,7 @@ export function PlayHubCard({
         </div>
       </div>
 
-      <div className="flex items-center justify-center gap-5 border-t border-[var(--border-hairline)] pt-2.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+      <div className="flex items-center justify-center gap-5 pt-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
         <button
           type="button"
           onClick={onOpenHistory}

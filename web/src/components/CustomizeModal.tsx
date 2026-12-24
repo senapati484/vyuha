@@ -404,7 +404,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
             <div className="w-full max-w-[220px] rounded-2xl bg-[var(--surface-subtle)] p-2.5 ring-1 ring-[var(--border-hairline)]">
               <div className="flex items-stretch gap-1">
                 {prefs.coordMode === "outside" && (
-                  <div className="grid w-3 grid-rows-3 text-center font-mono text-[9.5px] font-semibold text-slate-500 dark:text-slate-400">
+                  <div className="grid w-3.5 grid-rows-3 text-center font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                     {PREVIEW_RANKS.map((r) => (
                       <span key={r} className="flex items-center justify-center">
                         {r}
@@ -440,7 +440,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                       >
                         {prefs.coordMode === "inside" && c === 0 && (
                           <span
-                            className="absolute left-0.5 top-0.5 font-mono text-[9px] font-bold leading-none opacity-80"
+                            className="absolute left-0.5 top-0.5 font-mono text-[10px] font-bold leading-none opacity-80"
                             style={{ color: labelColor }}
                           >
                             {PREVIEW_RANKS[r]}
@@ -448,7 +448,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
                         )}
                         {prefs.coordMode === "inside" && r === 2 && (
                           <span
-                            className="absolute bottom-0.5 right-0.5 font-mono text-[9px] font-bold leading-none opacity-80"
+                            className="absolute bottom-0.5 right-0.5 font-mono text-[10px] font-bold leading-none opacity-80"
                             style={{ color: labelColor }}
                           >
                             {PREVIEW_FILES[c]}
@@ -482,8 +482,8 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
               </div>
               {prefs.coordMode === "outside" && (
                 <div className="mt-0.5 flex items-center gap-1">
-                  <span className="w-3" />
-                  <div className="grid flex-1 grid-cols-3 text-center font-mono text-[9.5px] font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="w-3.5" />
+                  <div className="grid flex-1 grid-cols-3 text-center font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                     {PREVIEW_FILES.map((f) => (
                       <span key={f}>{f}</span>
                     ))}
@@ -502,7 +502,7 @@ export function CustomizeModal({ open, prefs, onChange, onClose }: CustomizeModa
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+            className="instrument-cta rounded-xl px-5 py-2 text-xs font-bold"
           >
             Done
           </button>

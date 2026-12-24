@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { ChessPiece } from "./pieces";
+import { TactileToggle } from "./TactileToggle";
 import {
   COACH_LEVELS,
   CoachLevel,
@@ -129,7 +130,7 @@ export function PlayCoachPanel({
               size="lg"
               className={speaking ? "ring-2 ring-emerald-400" : ""}
             />
-            <span className="mt-1 block text-center text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400">
+            <span className="mt-1 block text-center text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
               Switch
             </span>
           </button>
@@ -160,7 +161,7 @@ export function PlayCoachPanel({
           {coach.repertoireTags.map((op) => (
             <span
               key={op}
-              className="rounded-md bg-[var(--surface-panel)] px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-600 ring-1 ring-[var(--border-hairline)] dark:text-slate-300"
+              className="rounded-md bg-[var(--surface-panel)] px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-[var(--border-hairline)] dark:text-slate-300"
             >
               {op}
             </span>
@@ -251,7 +252,7 @@ export function PlayCoachPanel({
                     onClick={() => onVerbosity(opt.id)}
                     className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
                       verbosity === opt.id
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-[var(--accent-jade-solid)] text-white"
                         : "text-slate-500 dark:text-slate-300"
                     }`}
                   >
@@ -279,7 +280,7 @@ export function PlayCoachPanel({
                     onClick={() => onVoiceEngine(opt.id)}
                     className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
                       voiceEngine === opt.id
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-[var(--accent-jade-solid)] text-white"
                         : "text-slate-500 dark:text-slate-300"
                     }`}
                   >
@@ -293,29 +294,18 @@ export function PlayCoachPanel({
               <span className="font-semibold text-slate-700 dark:text-slate-200">
                 Pause on blunders (offer Take Back)
               </span>
-              <button
-                type="button"
-                role="switch"
-                aria-label="Pause on blunders"
-                aria-checked={pauseOnBlunder}
-                onClick={() => onPauseOnBlunder(!pauseOnBlunder)}
-                className={`relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors ${
-                  pauseOnBlunder ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-                }`}
-              >
-                <span
-                  className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
-                    pauseOnBlunder ? "translate-x-[18px]" : "translate-x-[2px]"
-                  }`}
-                />
-              </button>
+              <TactileToggle
+                label="Pause on blunders"
+                checked={pauseOnBlunder}
+                onToggle={() => onPauseOnBlunder(!pauseOnBlunder)}
+              />
             </div>
           </div>
 
           <button
             type="button"
             onClick={onStart}
-            className="btn-tactile mt-auto w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
+            className="instrument-cta mt-auto w-full rounded-xl py-2.5 text-sm font-bold"
           >
             Start with {coach.name}
           </button>

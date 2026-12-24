@@ -167,14 +167,14 @@ export function ChooseCoachModal({
                     <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums dark:bg-white/10">
                       {previewCoach.botElo}
                     </span>
-                    <span className="hidden font-mono text-[9.5px] text-slate-500 sm:inline dark:text-slate-400">
+                    <span className="hidden font-mono text-[10px] text-slate-500 sm:inline dark:text-slate-400">
                       {previewCoach.era}
                     </span>
                   </div>
                 <button
                   type="button"
                   onClick={() => speakPreview(previewCoach)}
-                  className="btn-tactile flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/12 px-2 py-1 text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-600 hover:text-white dark:text-emerald-200"
+                  className="btn-tactile flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/12 px-2 py-1 text-[10.5px] font-semibold text-emerald-800 hover:bg-[var(--accent-jade-solid)] hover:text-white dark:text-emerald-200"
                 >
                   <Play className="h-2.5 w-2.5 fill-current" />
                   Test Voice
@@ -232,10 +232,10 @@ export function ChooseCoachModal({
                     >
                       {coach.name}
                     </div>
-                    <div className="truncate text-[9.5px] font-medium text-slate-500 dark:text-slate-400">
+                    <div className="truncate text-[10px] font-medium text-slate-500 dark:text-slate-400">
                       {coach.title}
                     </div>
-                    <div className="mt-0.5 font-mono text-[9px] text-slate-500 tabular-nums dark:text-slate-400">
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
                       {coach.botElo} Elo
                     </div>
                   </div>
@@ -268,7 +268,7 @@ export function ChooseCoachModal({
                     }}
                     className={`rounded-md px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
                       voiceEngine === opt.id
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-[var(--accent-jade-solid)] text-white"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
                     }`}
                   >
@@ -315,7 +315,7 @@ export function ChooseCoachModal({
                     <button
                       type="button"
                       onClick={() => coachVoiceEngine.warmupNeural()}
-                      className="shrink-0 rounded-md bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-500"
+                      className="instrument-cta shrink-0 rounded-md px-2 py-0.5 font-semibold"
                     >
                       Load
                     </button>
@@ -373,7 +373,7 @@ export function ChooseCoachModal({
             onSelect(previewCoach);
             onClose();
           }}
-          className="btn-tactile mt-4 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
+          className="instrument-cta mt-4 w-full rounded-xl py-2.5 text-sm font-bold"
         >
           Choose {previewCoach.name} · {previewCoach.title}
         </button>

@@ -17,6 +17,8 @@
   --border-hairline: rgba(15, 23, 42, 0.13);
   --accent-jade: #0d7a5f;
   --accent-jade-hover: #0a634d;
+  --accent-jade-solid: #0a7459;
+  --accent-jade-solid-hover: #085d48;
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
@@ -30,6 +32,8 @@
   --border-hairline: rgba(255, 255, 255, 0.09);
   --accent-jade: #10b981;
   --accent-jade-hover: #34d399;
+  --accent-jade-solid: #0a7459;
+  --accent-jade-solid-hover: #085d48;
 }
 
 .font-mark {
@@ -608,7 +612,7 @@ a,
 
 /* Primary machined jade CTA (neutral contact shadow + top specular highlight, zero glow) */
 .instrument-cta {
-  background-color: var(--accent-jade);
+  background-color: var(--accent-jade-solid);
   color: #ffffff;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
@@ -616,7 +620,7 @@ a,
   transition: background-color 150ms ease, transform 120ms var(--ease-settle);
 }
 .instrument-cta:hover:not(:disabled) {
-  background-color: var(--accent-jade-hover);
+  background-color: var(--accent-jade-solid-hover);
 }
 .instrument-cta:active:not(:disabled) {
   transform: scale(0.97);
@@ -702,7 +706,7 @@ a,
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .vyuha-toggle[data-state="on"] .vyuha-toggle__track {
-  background-color: var(--accent-jade);
+  background-color: var(--accent-jade-solid);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 .vyuha-toggle__thumb {

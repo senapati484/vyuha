@@ -98,7 +98,7 @@ export function MessagesPopover({
     <div
       role="dialog"
       aria-label="Messages"
-      className="anim-panel-reveal flex w-[316px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-2xl"
+      className="anim-panel-reveal flex w-[316px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-panel)] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.62)]"
     >
       {/* Top Tabs */}
       <div className="flex items-center border-b border-[var(--border-hairline)] text-xs font-bold">
@@ -141,7 +141,7 @@ export function MessagesPopover({
               void onSignIn();
               handleClose();
             }}
-            className="btn-tactile w-full rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-500"
+            className="instrument-cta w-full rounded-xl py-2 font-bold"
           >
             Sign in with Google
           </button>
@@ -196,7 +196,7 @@ export function MessagesPopover({
                   <div
                     className={`max-w-[82%] rounded-xl px-2.5 py-1.5 leading-snug ${
                       mine
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-[var(--accent-jade-solid)] text-white"
                         : "bg-[var(--surface-subtle)] text-slate-800 dark:text-slate-100"
                     }`}
                   >
@@ -229,7 +229,7 @@ export function MessagesPopover({
               type="submit"
               aria-label="Send message"
               disabled={!draft.trim()}
-              className="btn-tactile rounded-xl bg-emerald-600 p-2 text-white disabled:opacity-40"
+              className="instrument-cta rounded-xl p-2 disabled:opacity-40"
             >
               <Send className="h-3.5 w-3.5" />
             </button>
@@ -333,7 +333,7 @@ export function MessagesPopover({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-xs font-bold">{item.peerName}</span>
-                      <span className="shrink-0 font-mono text-[9.5px] text-slate-500 dark:text-slate-400">
+                      <span className="shrink-0 font-mono text-[10px] text-slate-500 dark:text-slate-400">
                         {fmtShortDate(item.lastAt)}
                       </span>
                     </div>
@@ -342,7 +342,7 @@ export function MessagesPopover({
                         {item.lastText}
                       </span>
                       {item.unread > 0 && (
-                        <span className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-bold text-white tabular-nums">
+                        <span className="shrink-0 rounded-full bg-[var(--accent-jade-solid)] px-1.5 py-0.5 font-mono text-[10px] leading-none font-bold text-white tabular-nums">
                           {item.unread}
                         </span>
                       )}

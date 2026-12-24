@@ -85,7 +85,7 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
 
         <div className="mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
           {games.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-500 dark:border-white/10 dark:text-slate-400">
+            <div className="rounded-xl border border-dashed border-[var(--border-hairline)] px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
               Completed games are automatically saved here in your browser for replay and review.
             </div>
           ) : (
@@ -94,7 +94,7 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
               return (
                 <div
                   key={g.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs transition hover:border-emerald-500/40 hover:bg-slate-50/70 dark:border-white/10 dark:hover:bg-white/[0.03]"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] p-3 text-xs transition hover:border-emerald-500/40 hover:bg-slate-50/70 dark:hover:bg-white/[0.03]"
                 >
                   <button
                     type="button"
@@ -110,7 +110,7 @@ export function SavedGamesModal({ open, games, onClose, onLoad, onDelete }: Save
                           vs {g.opponentName} <span className="font-mono text-[11px] font-medium opacity-70">({g.opponentElo})</span>
                         </span>
                         {(g.kind === "online" || g.kind === "friend" || g.kind === "coach") && (
-                          <span className="shrink-0 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold uppercase text-sky-600 dark:text-sky-400">
+                          <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-sky-700 dark:text-sky-300">
                             {g.kind}
                           </span>
                         )}

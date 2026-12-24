@@ -287,8 +287,16 @@ export function NavRail({
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-[11px] font-bold text-white">
-                {profile ? profile.displayName.slice(0, 1).toUpperCase() : "G"}
+              <span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold text-white ${
+                  profile ? "bg-[var(--accent-jade-solid)]" : "bg-slate-600"
+                }`}
+              >
+                {profile ? (
+                  profile.displayName.slice(0, 1).toUpperCase()
+                ) : (
+                  <UserIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
               </span>
             )}
             <div className="min-w-0 flex-1">
@@ -316,7 +324,7 @@ export function NavRail({
                 >
                   <Icon className="h-4 w-4" />
                   {badge > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-600 px-1 font-mono text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-[var(--surface-panel)]">
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-jade-solid)] px-1 font-mono text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-[var(--surface-panel)]">
                       {badge > 9 ? "9+" : badge}
                     </span>
                   )}

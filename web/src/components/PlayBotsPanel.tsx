@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronDown, GraduationCap, Star } from "lucide-react";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { TIME_CONTROLS, TimeControl } from "./NewGameModal";
 import { ChessPiece } from "./pieces";
+import { TactileToggle } from "./TactileToggle";
 import { CoachProfile, VYUHA_COACHES } from "@/data/coaches";
 import { LADDER_BOTS, StrengthConfig } from "@/engine/protocol";
 import { BotProgressEntry } from "@/lib/onlineTypes";
@@ -294,22 +295,11 @@ export function PlayBotsPanel({
           </div>
           <div className="flex items-center justify-between pt-0.5">
             <span className="font-semibold">Adaptive strength (±300)</span>
-            <button
-              type="button"
-              role="switch"
-              aria-label="Adaptive strength"
-              aria-checked={adaptive}
-              onClick={() => onAdaptive(!adaptive)}
-              className={`relative inline-flex h-4 w-8 items-center rounded-full transition-colors ${
-                adaptive ? "bg-emerald-600" : "bg-slate-300 dark:bg-slate-700"
-              }`}
-            >
-              <span
-                className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
-                  adaptive ? "translate-x-[18px]" : "translate-x-[2px]"
-                }`}
-              />
-            </button>
+            <TactileToggle
+              label="Adaptive strength"
+              checked={adaptive}
+              onToggle={() => onAdaptive(!adaptive)}
+            />
           </div>
         </div>
       )}
@@ -353,7 +343,7 @@ export function PlayBotsPanel({
         <button
           type="button"
           onClick={onStart}
-          className="btn-tactile w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-emerald-500"
+          className="instrument-cta w-full rounded-xl py-2.5 text-sm font-bold"
         >
           Play {selectedBot.name}
         </button>

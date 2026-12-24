@@ -146,7 +146,7 @@ export function EditProfileModal({ open, profile, onSaved, onClose }: EditProfil
           <button
             type="submit"
             disabled={saving}
-            className="btn-tactile flex-1 rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="instrument-cta flex-1 rounded-xl py-2 font-bold disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save Profile"}
           </button>
