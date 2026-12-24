@@ -94,6 +94,12 @@ impl TimeManager {
     /// Returns `true` if a completed iteration should stop before starting the next depth.
     #[inline]
     pub fn should_stop_soft(&self, nodes: u64) -> bool {
+        self.should_stop_soft_scaled(nodes, 1.0)
+    }
+
+    /// Stability- and score-drop-aware soft limit check, clamped safely inside `hard_limit_ms`.
+    #[inline]
+    pub fn should_stop_soft_scaled(&self, nodes: u64, scale: f64) -> bool {
         if let Some(flag) = &self.stop_flag {
             if flag.load(Ordering::Relaxed) {
                 return true;
@@ -105,7 +111,11 @@ impl TimeManager {
             }
         }
         if let Some(soft) = self.soft_limit_ms {
-            if self.elapsed_ms() >= soft {
+            let mut scaled = ((soft as f64) * scale.clamp(0.45, 1.65)).max(1.0) as u64;
+            if let Some(hard) = self.hard_limit_ms {
+                scaled = scaled.min(hard);
+            }
+            if self.elapsed_ms() >= scaled {
                 return true;
             }
         }

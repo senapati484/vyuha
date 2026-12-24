@@ -1,19 +1,21 @@
-//! Dual-perspective NNUE `(768 -> 256) x 2 -> 1` with SCReLU activation.
+//! Dual-perspective NNUE v2 `(768x4hm -> 256) x 2 -> 8` with SCReLU activation
+//! and Finny Tables for fast king-bucket / horizontal-mirror refreshes.
 //!
-//! Byte layout matches `jw1912/bullet` `examples/simple.rs` `SavedFormat`:
-//! - `l0w`: `[i16; 768 * 256]` quantised by `QA = 255` (feature-major: `feature * HIDDEN + h`)
-//! - `l0b`: `[i16; 256]`       quantised by `QA = 255`
-//! - `l1w`: `[i16; 2 * 256]`   quantised by `QB = 64` (`[stm_weights, ntm_weights]`)
-//! - `l1b`: `i16`              quantised by `QA * QB`
+//! Byte layout matches `jw1912/bullet` `tools/train/src/main.rs` `SavedFormat`:
+//! - `l0w`: `[i16; 4 * 768 * 256]` quantised by `QA = 255` (`l0f` factoriser merged in)
+//! - `l0b`: `[i16; 256]`           quantised by `QA = 255`
+//! - `l1w`: `[i16; 8 * 2 * 256]`   transposed bucket-major `[bucket * 512 + idx]`, `QB = 64`
+//! - `l1b`: `[i16; 8]`             quantised by `QA * QB`
 //!
-//! Total size: `(768 * 256 + 256 + 512 + 1) * 2 = 394,754` bytes (~385 KiB).
-//!
-//! Because `Chess768` features do not depend on king squares, every move (including
-//! king moves and castling) updates the accumulator in O(1) without full refreshes.
+//! Total size: `(3072 * 256 + 256 + 8 * 512 + 8) * 2 = 1,581,584` bytes (~1.51 MiB),
+//! or 64-byte padded `1,581,632` bytes when trailing `"bullet"` padding is present.
 
-use vyuha_core::{Board, Color, Move, Piece, Square};
+use vyuha_core::{Bitboard, Board, Color, Move, Piece, Square};
 
-pub const INPUT_SIZE: usize = 768;
+pub const NUM_INPUT_BUCKETS: usize = 4;
+pub const NUM_OUTPUT_BUCKETS: usize = 8;
+pub const BASE_INPUT_SIZE: usize = 768;
+pub const INPUT_SIZE: usize = BASE_INPUT_SIZE * NUM_INPUT_BUCKETS;
 pub const HIDDEN_SIZE: usize = 256;
 pub const QA: i32 = 255;
 pub const QB: i32 = 64;
@@ -21,12 +23,81 @@ pub const SCALE: i32 = 400;
 
 pub const L0W_LEN: usize = INPUT_SIZE * HIDDEN_SIZE;
 pub const L0B_LEN: usize = HIDDEN_SIZE;
-pub const L1W_LEN: usize = 2 * HIDDEN_SIZE;
-pub const NET_BYTES: usize = (L0W_LEN + L0B_LEN + L1W_LEN + 1) * 2;
+pub const L1W_LEN: usize = NUM_OUTPUT_BUCKETS * 2 * HIDDEN_SIZE;
+pub const L1B_LEN: usize = NUM_OUTPUT_BUCKETS;
+pub const NET_BYTES: usize = (L0W_LEN + L0B_LEN + L1W_LEN + L1B_LEN) * 2;
 
-/// Maps `(perspective, piece_color, piece, sq)` to its `Chess768` feature index.
+/// 4 horizontally mirrored king buckets (a..d files mirrored with e..h).
+/// Must match `BUCKET_LAYOUT` in `tools/train/src/main.rs` exactly:
+/// - 0: castled wingside (a1, b1, a2, b2 / g1, h1, g2, h2)
+/// - 1: central back rank (c1, d1, c2, d2 / e1, f1, e2, f2)
+/// - 2: mid-board ranks (3-4)
+/// - 3: advanced / endgame ranks (5-8)
+#[rustfmt::skip]
+pub const BUCKET_LAYOUT: [usize; 32] = [
+    0, 0, 1, 1,
+    0, 0, 1, 1,
+    2, 2, 2, 2,
+    2, 2, 2, 2,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+];
+
+const fn expand_buckets(layout: [usize; 32]) -> [usize; 64] {
+    let mut out = [0usize; 64];
+    let mut sq = 0usize;
+    while sq < 64 {
+        let file = sq % 8;
+        let mirror_file = if file < 4 { file } else { 7 - file };
+        out[sq] = layout[(sq / 8) * 4 + mirror_file];
+        sq += 1;
+    }
+    out
+}
+
+pub const BUCKET_EXPANDED: [usize; 64] = expand_buckets(BUCKET_LAYOUT);
+
+/// Packs `(bucket, flip_bit)` for `perspective` given its king square:
+/// - bits 1..3 = bucket (`0..NUM_INPUT_BUCKETS`)
+/// - bit 0 = 1 when king is on files `e..h` (horizontal mirror `^ 7`), else 0.
 #[inline(always)]
-pub const fn feature_index(perspective: Color, color: Color, piece: Piece, sq: Square) -> usize {
+pub const fn pack_king_state(perspective: Color, ksq: Square) -> u8 {
+    let rel_ksq = match perspective {
+        Color::White => ksq.index(),
+        Color::Black => ksq.flip_rank().index(),
+    };
+    let bucket = BUCKET_EXPANDED[rel_ksq] as u8;
+    let flip_bit = ((rel_ksq & 7) > 3) as u8;
+    (bucket << 1) | flip_bit
+}
+
+#[inline(always)]
+pub const fn unpack_king_state(state: u8) -> (usize, usize) {
+    let bucket = (state >> 1) as usize;
+    let flip = if (state & 1) != 0 { 7 } else { 0 };
+    (bucket, flip)
+}
+
+/// Output bucket matching `bullet_lib::game::outputs::MaterialCount::<8>`.
+#[inline(always)]
+pub fn output_bucket(board: &Board) -> usize {
+    let occ = board.all_occ().count() as usize;
+    let divisor = 32usize.div_ceil(NUM_OUTPUT_BUCKETS);
+    (occ.saturating_sub(2) / divisor).min(NUM_OUTPUT_BUCKETS - 1)
+}
+
+/// Maps `(perspective, piece_color, piece, sq, bucket, flip)` to its `768x4hm` feature index.
+#[inline(always)]
+pub const fn feature_index_raw(
+    perspective: Color,
+    color: Color,
+    piece: Piece,
+    sq: Square,
+    bucket: usize,
+    flip: usize,
+) -> usize {
     let rel_color = match perspective {
         Color::White => color.index(),
         Color::Black => color.flip().index(),
@@ -35,16 +106,30 @@ pub const fn feature_index(perspective: Color, color: Color, piece: Piece, sq: S
         Color::White => sq.index(),
         Color::Black => sq.flip_rank().index(),
     };
-    rel_color * 384 + piece.index() * 64 + rel_sq
+    let base = rel_color * 384 + piece.index() * 64 + rel_sq;
+    bucket * BASE_INPUT_SIZE + (base ^ flip)
 }
 
-/// Quantised NNUE weights stored in little-endian `i16`.
+/// Maps `(perspective, piece_color, piece, sq, king_state)` to its `768x4hm` feature index.
+#[inline(always)]
+pub const fn feature_index(
+    perspective: Color,
+    color: Color,
+    piece: Piece,
+    sq: Square,
+    king_state: u8,
+) -> usize {
+    let (bucket, flip) = unpack_king_state(king_state);
+    feature_index_raw(perspective, color, piece, sq, bucket, flip)
+}
+
+/// Quantised NNUE v2 weights stored in little-endian `i16`.
 #[derive(Clone)]
 pub struct Network {
     pub l0w: Box<[i16; L0W_LEN]>,
     pub l0b: [i16; L0B_LEN],
     pub l1w: [i16; L1W_LEN],
-    pub l1b: i16,
+    pub l1b: [i16; L1B_LEN],
 }
 
 impl Network {
@@ -53,11 +138,11 @@ impl Network {
             l0w: vec![0i16; L0W_LEN].try_into().unwrap(),
             l0b: [0i16; L0B_LEN],
             l1w: [0i16; L1W_LEN],
-            l1b: 0,
+            l1b: [0i16; L1B_LEN],
         }
     }
 
-    /// Loads a `bullet`-quantised raw binary network (`NET_BYTES = 394,754`,
+    /// Loads a `bullet`-quantised raw binary network (`NET_BYTES = 1,581,584`,
     /// or 64-byte-aligned `bullet` files padded with ASCII `"bullet"`).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         let padded = (NET_BYTES + 63) & !63;
@@ -88,7 +173,10 @@ impl Network {
         for v in &mut l1w {
             *v = next_i16();
         }
-        let l1b = next_i16();
+        let mut l1b = [0i16; L1B_LEN];
+        for v in &mut l1b {
+            *v = next_i16();
+        }
 
         Ok(Self {
             l0w: l0w_vec.try_into().unwrap(),
@@ -110,25 +198,29 @@ impl Network {
         for &v in &self.l1w {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        out.extend_from_slice(&self.l1b.to_le_bytes());
+        for &v in &self.l1b {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
         out
     }
 
-    /// Overflow-safe SCReLU forward pass in `i32` (avoids `255^2 > i16::MAX` wraparound).
-    /// Uses explicit NEON intrinsics on `aarch64` (bit-exact with scalar reference).
+    /// Overflow-safe SCReLU forward pass in `i32` for output bucket `out_bucket`.
+    /// Uses explicit SIMD intrinsics on `aarch64`, `wasm32+simd128`, and `x86_64+avx2`.
     #[inline]
-    pub fn evaluate_accumulator(&self, acc: &Accumulator, side: Color) -> i32 {
+    pub fn evaluate_accumulator(&self, acc: &Accumulator, side: Color, out_bucket: usize) -> i32 {
         let (stm, ntm) = match side {
             Color::White => (&acc.white, &acc.black),
             Color::Black => (&acc.black, &acc.white),
         };
-        let w_stm = &self.l1w[..HIDDEN_SIZE];
-        let w_ntm = &self.l1w[HIDDEN_SIZE..L1W_LEN];
+        let b = out_bucket.min(NUM_OUTPUT_BUCKETS - 1);
+        let base = b * 2 * HIDDEN_SIZE;
+        let w_stm = &self.l1w[base..base + HIDDEN_SIZE];
+        let w_ntm = &self.l1w[base + HIDDEN_SIZE..base + 2 * HIDDEN_SIZE];
 
         let sum = screlu_dot_i16(stm, w_stm) + screlu_dot_i16(ntm, w_ntm);
 
         // `sum` has scale QA^2 * QB; dividing by QA aligns with `l1b` (scale QA * QB).
-        let output = sum / QA + self.l1b as i32;
+        let output = sum / QA + self.l1b[b] as i32;
         (output * SCALE) / (QA * QB)
     }
 
@@ -136,7 +228,91 @@ impl Network {
     pub fn evaluate_board(&self, board: &Board) -> i32 {
         let mut acc = Accumulator::new();
         acc.refresh(self, board);
-        self.evaluate_accumulator(&acc, board.side())
+        self.evaluate_accumulator(&acc, board.side(), output_bucket(board))
+    }
+}
+
+/// Cached accumulator entry per `(perspective, flip, king_bucket)` for Finny Tables.
+#[repr(C, align(64))]
+#[derive(Clone, Debug)]
+pub struct FinnyEntry {
+    pub acc: [i16; HIDDEN_SIZE],
+    pub pieces: [[Bitboard; 6]; 2],
+}
+
+/// Finny Table (`~10 KiB`) caching the last accumulator + board bitboards for every
+/// `(perspective, horizontal_flip, king_bucket)`. Refreshes diff only moved pieces.
+#[derive(Clone)]
+pub struct FinnyTable {
+    entries: [[[FinnyEntry; NUM_INPUT_BUCKETS]; 2]; 2],
+}
+
+impl FinnyTable {
+    pub fn new(net: &Network) -> Box<Self> {
+        let mk_entry = || FinnyEntry {
+            acc: net.l0b,
+            pieces: [[Bitboard::EMPTY; 6]; 2],
+        };
+        Box::new(Self {
+            entries: std::array::from_fn(|_| {
+                std::array::from_fn(|_| std::array::from_fn(|_| mk_entry()))
+            }),
+        })
+    }
+
+    /// Updates the cached Finny entry for `(perspective, king_state)` via XOR diffing
+    /// against `board`, then copies the up-to-date accumulator into `dst`.
+    #[inline]
+    pub fn refresh_perspective(
+        &mut self,
+        net: &Network,
+        board: &Board,
+        perspective: Color,
+        king_state: u8,
+        dst: &mut [i16; HIDDEN_SIZE],
+    ) {
+        let (bucket, flip) = unpack_king_state(king_state);
+        let flip_idx = (king_state & 1) as usize;
+        let entry = &mut self.entries[perspective.index()][flip_idx][bucket];
+
+        for color in Color::ALL {
+            for piece in Piece::ALL {
+                let cur = board.piece_bb(color, piece);
+                let prev = entry.pieces[color.index()][piece.index()];
+                if cur == prev {
+                    continue;
+                }
+                let mut removed = prev & !cur;
+                let mut added = cur & !prev;
+                while removed.any() && added.any() {
+                    let r_sq = removed.pop_lsb();
+                    let a_sq = added.pop_lsb();
+                    let rf = feature_index_raw(perspective, color, piece, r_sq, bucket, flip)
+                        * HIDDEN_SIZE;
+                    let af = feature_index_raw(perspective, color, piece, a_sq, bucket, flip)
+                        * HIDDEN_SIZE;
+                    vec_sub_add_i16(
+                        &mut entry.acc,
+                        &net.l0w[rf..rf + HIDDEN_SIZE],
+                        &net.l0w[af..af + HIDDEN_SIZE],
+                    );
+                }
+                while removed.any() {
+                    let r_sq = removed.pop_lsb();
+                    let rf = feature_index_raw(perspective, color, piece, r_sq, bucket, flip)
+                        * HIDDEN_SIZE;
+                    vec_sub_i16(&mut entry.acc, &net.l0w[rf..rf + HIDDEN_SIZE]);
+                }
+                while added.any() {
+                    let a_sq = added.pop_lsb();
+                    let af = feature_index_raw(perspective, color, piece, a_sq, bucket, flip)
+                        * HIDDEN_SIZE;
+                    vec_add_i16(&mut entry.acc, &net.l0w[af..af + HIDDEN_SIZE]);
+                }
+                entry.pieces[color.index()][piece.index()] = cur;
+            }
+        }
+        dst.copy_from_slice(&entry.acc);
     }
 }
 
@@ -162,33 +338,67 @@ impl Accumulator {
         }
     }
 
-    /// Recomputes both perspectives from scratch for `board`.
-    pub fn refresh(&mut self, net: &Network, board: &Board) {
-        self.white = net.l0b;
-        self.black = net.l0b;
+    /// Recomputes a single perspective from scratch for `board`.
+    pub fn refresh_perspective(
+        &mut self,
+        net: &Network,
+        board: &Board,
+        perspective: Color,
+        king_state: u8,
+    ) {
+        let (bucket, flip) = unpack_king_state(king_state);
+        let dst = match perspective {
+            Color::White => &mut self.white,
+            Color::Black => &mut self.black,
+        };
+        *dst = net.l0b;
         for color in Color::ALL {
             for piece in Piece::ALL {
                 let mut bb = board.piece_bb(color, piece);
                 while bb.any() {
                     let sq = bb.pop_lsb();
-                    self.add_piece(net, color, piece, sq);
+                    let f = feature_index_raw(perspective, color, piece, sq, bucket, flip)
+                        * HIDDEN_SIZE;
+                    vec_add_i16(dst, &net.l0w[f..f + HIDDEN_SIZE]);
                 }
             }
         }
     }
 
+    /// Recomputes both perspectives from scratch for `board`.
+    pub fn refresh(&mut self, net: &Network, board: &Board) {
+        let w_state = pack_king_state(Color::White, board.king_square(Color::White));
+        let b_state = pack_king_state(Color::Black, board.king_square(Color::Black));
+        self.refresh_perspective(net, board, Color::White, w_state);
+        self.refresh_perspective(net, board, Color::Black, b_state);
+    }
+
     #[inline(always)]
-    pub fn add_piece(&mut self, net: &Network, color: Color, piece: Piece, sq: Square) {
-        let wf = feature_index(Color::White, color, piece, sq) * HIDDEN_SIZE;
-        let bf = feature_index(Color::Black, color, piece, sq) * HIDDEN_SIZE;
+    pub fn add_piece(
+        &mut self,
+        net: &Network,
+        color: Color,
+        piece: Piece,
+        sq: Square,
+        states: [u8; 2],
+    ) {
+        let wf = feature_index(Color::White, color, piece, sq, states[0]) * HIDDEN_SIZE;
+        let bf = feature_index(Color::Black, color, piece, sq, states[1]) * HIDDEN_SIZE;
         vec_add_i16(&mut self.white, &net.l0w[wf..wf + HIDDEN_SIZE]);
         vec_add_i16(&mut self.black, &net.l0w[bf..bf + HIDDEN_SIZE]);
     }
 
     #[inline(always)]
-    pub fn remove_piece(&mut self, net: &Network, color: Color, piece: Piece, sq: Square) {
-        let wf = feature_index(Color::White, color, piece, sq) * HIDDEN_SIZE;
-        let bf = feature_index(Color::Black, color, piece, sq) * HIDDEN_SIZE;
+    pub fn remove_piece(
+        &mut self,
+        net: &Network,
+        color: Color,
+        piece: Piece,
+        sq: Square,
+        states: [u8; 2],
+    ) {
+        let wf = feature_index(Color::White, color, piece, sq, states[0]) * HIDDEN_SIZE;
+        let bf = feature_index(Color::Black, color, piece, sq, states[1]) * HIDDEN_SIZE;
         vec_sub_i16(&mut self.white, &net.l0w[wf..wf + HIDDEN_SIZE]);
         vec_sub_i16(&mut self.black, &net.l0w[bf..bf + HIDDEN_SIZE]);
     }
@@ -200,11 +410,19 @@ impl Accumulator {
     }
 
     #[inline(always)]
-    pub fn move_piece(&mut self, net: &Network, color: Color, piece: Piece, from: Square, to: Square) {
-        let wf_from = feature_index(Color::White, color, piece, from) * HIDDEN_SIZE;
-        let wf_to = feature_index(Color::White, color, piece, to) * HIDDEN_SIZE;
-        let bf_from = feature_index(Color::Black, color, piece, from) * HIDDEN_SIZE;
-        let bf_to = feature_index(Color::Black, color, piece, to) * HIDDEN_SIZE;
+    pub fn move_piece(
+        &mut self,
+        net: &Network,
+        color: Color,
+        piece: Piece,
+        from: Square,
+        to: Square,
+        states: [u8; 2],
+    ) {
+        let wf_from = feature_index(Color::White, color, piece, from, states[0]) * HIDDEN_SIZE;
+        let wf_to = feature_index(Color::White, color, piece, to, states[0]) * HIDDEN_SIZE;
+        let bf_from = feature_index(Color::Black, color, piece, from, states[1]) * HIDDEN_SIZE;
+        let bf_to = feature_index(Color::Black, color, piece, to, states[1]) * HIDDEN_SIZE;
         vec_sub_add_i16(
             &mut self.white,
             &net.l0w[wf_from..wf_from + HIDDEN_SIZE],
@@ -217,50 +435,14 @@ impl Accumulator {
         );
     }
 
-    /// Incrementally applies `mv` **before** calling `board.make_move(mv)`.
-    /// Handles quiet moves, double pawn pushes, captures, en passant, promotions,
-    /// capture-promotions, and castling in O(1) without full refreshes.
+    /// Incrementally applies `mv` **before** `board.make_move(mv)` when neither king
+    /// changes `(bucket, flip)`. Callers should refresh any perspective whose king state changes.
     #[inline]
     pub fn apply_move(&mut self, net: &Network, board: &Board, mv: Move) {
-        let side = board.side();
-        let from = mv.from();
-        let to = mv.to();
-
-        if mv.is_castle() {
-            self.move_piece(net, side, Piece::King, from, to);
-            let (r_from, r_to) = match (side, to) {
-                (Color::White, Square::G1) => (Square::H1, Square::F1),
-                (Color::White, Square::C1) => (Square::A1, Square::D1),
-                (Color::Black, Square::G8) => (Square::H8, Square::F8),
-                _ => (Square::A8, Square::D8),
-            };
-            self.move_piece(net, side, Piece::Rook, r_from, r_to);
-            return;
-        }
-
-        if mv.is_en_passant() {
-            self.move_piece(net, side, Piece::Pawn, from, to);
-            let cap_sq = if side == Color::White {
-                Square::from_index((to.index() - 8) as u8)
-            } else {
-                Square::from_index((to.index() + 8) as u8)
-            };
-            self.remove_piece(net, side.flip(), Piece::Pawn, cap_sq);
-            return;
-        }
-
-        if mv.is_capture() {
-            if let Some((cap_color, cap_piece)) = board.piece_at(to) {
-                self.remove_piece(net, cap_color, cap_piece, to);
-            }
-        }
-
-        if let Some(promo) = mv.promotion_piece() {
-            self.remove_piece(net, side, Piece::Pawn, from);
-            self.add_piece(net, side, promo, to);
-        } else if let Some((mv_color, mv_piece)) = board.piece_at(from) {
-            self.move_piece(net, mv_color, mv_piece, from, to);
-        }
+        let w_state = pack_king_state(Color::White, board.king_square(Color::White));
+        let b_state = pack_king_state(Color::Black, board.king_square(Color::Black));
+        let delta = AccDelta::from_move(board, mv);
+        delta.apply_to_both(net, self, w_state, b_state);
     }
 }
 
@@ -338,7 +520,9 @@ impl AccDelta {
     }
 
     #[inline(always)]
-    pub fn apply_to(&self, net: &Network, acc: &mut Accumulator) {
+    pub fn apply_to_both(&self, net: &Network, acc: &mut Accumulator, w_state: u8, b_state: u8) {
+        let (wb, wf) = unpack_king_state(w_state);
+        let (bb, bf) = unpack_king_state(b_state);
         let mut i = 0usize;
         let len = self.len as usize;
         // Fast-path fused sub+add pairs (quiet moves, castling, captures).
@@ -349,10 +533,10 @@ impl AccDelta {
                 let op2 = self.ops[i + 1];
                 let (c1, p1, s1) = unpack_op(op);
                 let (c2, p2, s2) = unpack_op(op2);
-                let wf_sub = feature_index(Color::White, c1, p1, s1) * HIDDEN_SIZE;
-                let wf_add = feature_index(Color::White, c2, p2, s2) * HIDDEN_SIZE;
-                let bf_sub = feature_index(Color::Black, c1, p1, s1) * HIDDEN_SIZE;
-                let bf_add = feature_index(Color::Black, c2, p2, s2) * HIDDEN_SIZE;
+                let wf_sub = feature_index_raw(Color::White, c1, p1, s1, wb, wf) * HIDDEN_SIZE;
+                let wf_add = feature_index_raw(Color::White, c2, p2, s2, wb, wf) * HIDDEN_SIZE;
+                let bf_sub = feature_index_raw(Color::Black, c1, p1, s1, bb, bf) * HIDDEN_SIZE;
+                let bf_add = feature_index_raw(Color::Black, c2, p2, s2, bb, bf) * HIDDEN_SIZE;
                 vec_sub_add_i16(
                     &mut acc.white,
                     &net.l0w[wf_sub..wf_sub + HIDDEN_SIZE],
@@ -367,10 +551,53 @@ impl AccDelta {
                 continue;
             }
             let (c, p, s) = unpack_op(op);
+            let wf_idx = feature_index_raw(Color::White, c, p, s, wb, wf) * HIDDEN_SIZE;
+            let bf_idx = feature_index_raw(Color::Black, c, p, s, bb, bf) * HIDDEN_SIZE;
             if is_add {
-                acc.add_piece(net, c, p, s);
+                vec_add_i16(&mut acc.white, &net.l0w[wf_idx..wf_idx + HIDDEN_SIZE]);
+                vec_add_i16(&mut acc.black, &net.l0w[bf_idx..bf_idx + HIDDEN_SIZE]);
             } else {
-                acc.remove_piece(net, c, p, s);
+                vec_sub_i16(&mut acc.white, &net.l0w[wf_idx..wf_idx + HIDDEN_SIZE]);
+                vec_sub_i16(&mut acc.black, &net.l0w[bf_idx..bf_idx + HIDDEN_SIZE]);
+            }
+            i += 1;
+        }
+    }
+
+    #[inline(always)]
+    pub fn apply_to_perspective(
+        &self,
+        net: &Network,
+        dst: &mut [i16; HIDDEN_SIZE],
+        perspective: Color,
+        king_state: u8,
+    ) {
+        let (bucket, flip) = unpack_king_state(king_state);
+        let mut i = 0usize;
+        let len = self.len as usize;
+        while i < len {
+            let op = self.ops[i];
+            let is_add = (op & (1 << 10)) != 0;
+            if !is_add && i + 1 < len && (self.ops[i + 1] & (1 << 10)) != 0 {
+                let op2 = self.ops[i + 1];
+                let (c1, p1, s1) = unpack_op(op);
+                let (c2, p2, s2) = unpack_op(op2);
+                let f_sub = feature_index_raw(perspective, c1, p1, s1, bucket, flip) * HIDDEN_SIZE;
+                let f_add = feature_index_raw(perspective, c2, p2, s2, bucket, flip) * HIDDEN_SIZE;
+                vec_sub_add_i16(
+                    dst,
+                    &net.l0w[f_sub..f_sub + HIDDEN_SIZE],
+                    &net.l0w[f_add..f_add + HIDDEN_SIZE],
+                );
+                i += 2;
+                continue;
+            }
+            let (c, p, s) = unpack_op(op);
+            let f_idx = feature_index_raw(perspective, c, p, s, bucket, flip) * HIDDEN_SIZE;
+            if is_add {
+                vec_add_i16(dst, &net.l0w[f_idx..f_idx + HIDDEN_SIZE]);
+            } else {
+                vec_sub_i16(dst, &net.l0w[f_idx..f_idx + HIDDEN_SIZE]);
             }
             i += 1;
         }
@@ -705,7 +932,9 @@ mod tests {
         for v in &mut net.l1w {
             *v = next();
         }
-        net.l1b = 250;
+        for (bi, v) in net.l1b.iter_mut().enumerate() {
+            *v = 250 + (bi as i16) * 15;
+        }
         net
     }
 
@@ -714,6 +943,7 @@ mod tests {
         let net = sample_network();
         let bytes = net.to_bytes();
         assert_eq!(bytes.len(), NET_BYTES);
+        assert_eq!(NET_BYTES, 1_581_584);
         let decoded = Network::from_bytes(&bytes).expect("valid decode");
         assert_eq!(decoded.l0b, net.l0b);
         assert_eq!(decoded.l1w, net.l1w);
@@ -729,8 +959,10 @@ mod tests {
         let mut acc = Accumulator::new();
         acc.refresh(&net, &board);
 
+        let w_state = pack_king_state(Color::White, board.king_square(Color::White));
+        let b_state = pack_king_state(Color::Black, board.king_square(Color::Black));
         let mv = Move::from_uci(&board, "e2e4").unwrap();
-        acc.move_piece(&net, Color::White, Piece::Pawn, mv.from(), mv.to());
+        acc.move_piece(&net, Color::White, Piece::Pawn, mv.from(), mv.to(), [w_state, b_state]);
         board.make_move(mv);
 
         let mut fresh = Accumulator::new();
@@ -741,25 +973,32 @@ mod tests {
     #[test]
     fn quantized_screlu_matches_f32_reference_without_overflow() {
         let net = sample_network();
-        let board = Board::from_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1").unwrap();
-        let mut acc = Accumulator::new();
-        acc.refresh(&net, &board);
+        for fen in [
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let mut acc = Accumulator::new();
+            acc.refresh(&net, &board);
+            let b = output_bucket(&board);
+            let q_score = net.evaluate_accumulator(&acc, board.side(), b);
+            let base = b * 2 * HIDDEN_SIZE;
 
-        let q_score = net.evaluate_accumulator(&acc, board.side());
-
-        // Exact f32 reference matching bullet's quantisation scales.
-        let mut f_sum = 0.0f64;
-        for i in 0..HIDDEN_SIZE {
-            let ws = (acc.white[i] as f64 / QA as f64).clamp(0.0, 1.0);
-            let bs = (acc.black[i] as f64 / QA as f64).clamp(0.0, 1.0);
-            f_sum += ws * ws * (net.l1w[i] as f64 / QB as f64);
-            f_sum += bs * bs * (net.l1w[HIDDEN_SIZE + i] as f64 / QB as f64);
+            let mut f_sum = 0.0f64;
+            for i in 0..HIDDEN_SIZE {
+                let ws = (acc.white[i] as f64 / QA as f64).clamp(0.0, 1.0);
+                let bs = (acc.black[i] as f64 / QA as f64).clamp(0.0, 1.0);
+                f_sum += ws * ws * (net.l1w[base + i] as f64 / QB as f64);
+                f_sum += bs * bs * (net.l1w[base + HIDDEN_SIZE + i] as f64 / QB as f64);
+            }
+            let f_score =
+                ((f_sum + net.l1b[b] as f64 / (QA * QB) as f64) * SCALE as f64).round() as i32;
+            assert!(
+                (q_score - f_score).abs() <= 1,
+                "fen={fen} bucket={b}: quantized ({q_score}) diverged from f32 ref ({f_score})"
+            );
         }
-        let f_score = ((f_sum + net.l1b as f64 / (QA * QB) as f64) * SCALE as f64).round() as i32;
-        assert!(
-            (q_score - f_score).abs() <= 1,
-            "quantized ({q_score}) diverged from f32 ref ({f_score})"
-        );
     }
 
     #[test]
@@ -771,10 +1010,22 @@ mod tests {
     }
 
     #[test]
-    fn incremental_apply_move_matches_refresh_across_special_moves() {
+    fn horizontal_king_mirroring_matches_mirrored_position() {
         let net = sample_network();
+        // Original position: White king e1 (mirrored), Black king e8 (mirrored).
+        let b_orig = Board::from_fen("4k2r/8/8/8/8/8/P7/4K2R w Kk - 0 1").unwrap();
+        // File-mirrored position: a<->h, b<->g, c<->f, d<->e (kings on d1/d8).
+        let b_mirr = Board::from_fen("r2k4/8/8/8/8/8/7P/R2K4 w - - 0 1").unwrap();
+        assert_eq!(net.evaluate_board(&b_orig), net.evaluate_board(&b_mirr));
+    }
+
+    #[test]
+    fn finny_refresh_matches_full_refresh_across_special_moves_and_random_games() {
+        use vyuha_core::MoveList;
+        let net = sample_network();
+        let mut finny = FinnyTable::new(&net);
         let cases = [
-            // Castling (white & black, both wings)
+            // Castling (white & black, both wings — crosses mirror/bucket!)
             ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "e1g1"),
             ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "e1c1"),
             ("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", "e8g8"),
@@ -787,25 +1038,39 @@ mod tests {
             ("3r4/4P3/8/8/8/8/k7/4K3 w - - 0 1", "e7d8n"),
             ("4k3/7K/8/8/8/8/4p3/3R4 b - - 0 1", "e2d1r"),
             ("4k3/7K/8/8/8/8/4p3/3R4 b - - 0 1", "e2e1b"),
+            // King crossing file d<->e and rank 2<->3
+            ("4k3/8/8/8/8/8/3K4/8 w - - 0 1", "d2e2"),
+            ("4k3/8/8/8/8/8/3K4/8 w - - 0 1", "d2d3"),
         ];
         for (fen, uci) in cases {
             let mut board = Board::from_fen(fen).unwrap();
             let mv = Move::from_uci(&board, uci).unwrap();
+            let prev_w = pack_king_state(Color::White, board.king_square(Color::White));
+            let prev_b = pack_king_state(Color::Black, board.king_square(Color::Black));
             let mut acc = Accumulator::new();
-            acc.refresh(&net, &board);
-            acc.apply_move(&net, &board, mv);
+            finny.refresh_perspective(&net, &board, Color::White, prev_w, &mut acc.white);
+            finny.refresh_perspective(&net, &board, Color::Black, prev_b, &mut acc.black);
+
+            let delta = AccDelta::from_move(&board, mv);
             board.make_move(mv);
+            let next_w = pack_king_state(Color::White, board.king_square(Color::White));
+            let next_b = pack_king_state(Color::Black, board.king_square(Color::Black));
+            if next_w == prev_w {
+                delta.apply_to_perspective(&net, &mut acc.white, Color::White, next_w);
+            } else {
+                finny.refresh_perspective(&net, &board, Color::White, next_w, &mut acc.white);
+            }
+            if next_b == prev_b {
+                delta.apply_to_perspective(&net, &mut acc.black, Color::Black, next_b);
+            } else {
+                finny.refresh_perspective(&net, &board, Color::Black, next_b, &mut acc.black);
+            }
 
             let mut fresh = Accumulator::new();
             fresh.refresh(&net, &board);
             assert_eq!(acc, fresh, "mismatch on {fen} {uci}");
         }
-    }
 
-    #[test]
-    fn incremental_apply_move_matches_refresh_over_random_games() {
-        use vyuha_core::MoveList;
-        let net = sample_network();
         let mut seed = 0xCAFE_BABE_1234_5678u64;
         let mut next = || {
             seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -818,15 +1083,36 @@ mod tests {
         for _game in 0..8 {
             let mut board = Board::startpos();
             let mut acc = Accumulator::new();
-            acc.refresh(&net, &board);
+            let mut w_state = pack_king_state(Color::White, board.king_square(Color::White));
+            let mut b_state = pack_king_state(Color::Black, board.king_square(Color::Black));
+            finny.refresh_perspective(&net, &board, Color::White, w_state, &mut acc.white);
+            finny.refresh_perspective(&net, &board, Color::Black, b_state, &mut acc.black);
             for _ply in 0..100 {
                 board.generate_legal_moves(&mut list);
                 if list.is_empty() {
                     break;
                 }
                 let mv = list.get((next() as usize) % list.len());
-                acc.apply_move(&net, &board, mv);
+                let delta = AccDelta::from_move(&board, mv);
                 board.make_move(mv);
+                let next_w = pack_king_state(Color::White, board.king_square(Color::White));
+                let next_b = pack_king_state(Color::Black, board.king_square(Color::Black));
+                if next_w == w_state && next_b == b_state {
+                    delta.apply_to_both(&net, &mut acc, next_w, next_b);
+                } else {
+                    if next_w == w_state {
+                        delta.apply_to_perspective(&net, &mut acc.white, Color::White, next_w);
+                    } else {
+                        finny.refresh_perspective(&net, &board, Color::White, next_w, &mut acc.white);
+                    }
+                    if next_b == b_state {
+                        delta.apply_to_perspective(&net, &mut acc.black, Color::Black, next_b);
+                    } else {
+                        finny.refresh_perspective(&net, &board, Color::Black, next_b, &mut acc.black);
+                    }
+                }
+                w_state = next_w;
+                b_state = next_b;
                 let mut fresh = Accumulator::new();
                 fresh.refresh(&net, &board);
                 assert_eq!(acc, fresh);

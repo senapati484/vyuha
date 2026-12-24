@@ -121,7 +121,7 @@ pub fn score_root_candidates(
             ..SearchLimits::default()
         };
         let score = if child_depth == 0 {
-            -crate::eval::evaluate(board)
+            -searcher.eval_quiesce(board)
         } else {
             let res = searcher.search(board, &limits);
             total_nodes += res.nodes;

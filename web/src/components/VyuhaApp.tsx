@@ -1306,13 +1306,17 @@ export function VyuhaApp() {
               reqId: reqIdRef.current,
               fen: startFenRef.current,
               moves: uciMovesRef.current.slice(0, rs.plyIdx),
-              maxDepth: 5,
-              maxNodes: 6000,
-              thinkMs: 120,
+              maxDepth: 7,
+              maxNodes: 20000,
+              thinkMs: 180,
             });
           } else {
             rs.active = false;
             setReviewProgress(null);
+            if (rs.plies.length === 0) {
+              flashToast("Could not analyze game — please retry review");
+              return;
+            }
             const summary = summarizeReview(rs.plies);
             setReview(summary);
             flashToast("Game review ready");
@@ -2282,9 +2286,9 @@ export function VyuhaApp() {
       reqId: reqIdRef.current,
       fen: startFen,
       moves: [],
-      maxDepth: 5,
-      maxNodes: 6000,
-      thinkMs: 120,
+      maxDepth: 7,
+      maxNodes: 20000,
+      thinkMs: 180,
     });
   }, [isOnlineFairPlayLock, engineReady, uciMoves.length, startFen, stopSearch]);
 
@@ -2537,6 +2541,10 @@ export function VyuhaApp() {
       }
       activeSavedGameIdRef.current = g.id;
       activeSavedOwnerUidRef.current = ownerUid ?? profileRef.current?.uid ?? null;
+      startFenRef.current = g.startFen;
+      uciMovesRef.current = g.uciMoves;
+      sanMovesRef.current = g.sanMoves;
+      fensRef.current = f;
       setStartFen(g.startFen);
       setUciMoves(g.uciMoves);
       setSanMoves(g.sanMoves);
@@ -2576,9 +2584,9 @@ export function VyuhaApp() {
             reqId: reqIdRef.current,
             fen: g.startFen,
             moves: [],
-            maxDepth: 5,
-            maxNodes: 6000,
-            thinkMs: 120,
+            maxDepth: 7,
+            maxNodes: 20000,
+            thinkMs: 180,
           });
         } else {
           setActiveTab("moves");

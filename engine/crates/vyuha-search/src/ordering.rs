@@ -1,4 +1,5 @@
-//! Move scoring, killer moves, quiet/capture/continuation history, correction history,
+//! Move scoring, killer moves, countermoves, quiet/capture/pawn/continuation history,
+//! granular correction history (pawn, non-pawn, minor, major, continuation),
 //! and in-place lazy selection sorting.
 
 use vyuha_core::{Board, Color, Move, MoveList, Piece};
@@ -12,9 +13,12 @@ pub const GOOD_CAPTURE_BASE: i32 = 2_000_000;
 pub const PROMO_BASE: i32 = 1_500_000;
 pub const KILLER_1_SCORE: i32 = 900_000;
 pub const KILLER_2_SCORE: i32 = 800_000;
+pub const COUNTERMOVE_SCORE: i32 = 750_000;
 pub const BAD_CAPTURE_BASE: i32 = -1_000_000;
 
 const MAX_HISTORY: i32 = 16_384;
+const PAWN_HIST_SIZE: usize = 512;
+const PAWN_HIST_MASK: usize = PAWN_HIST_SIZE - 1;
 const CORR_TABLE_SIZE: usize = 16_384;
 const CORR_MASK: usize = CORR_TABLE_SIZE - 1;
 const CORR_SCALE: i32 = 256;
@@ -26,7 +30,7 @@ pub fn piece_idx(color: Color, piece: Piece) -> usize {
     color.index() * 6 + piece.index()
 }
 
-/// Fast 2-cycle pawn-structure hash from White & Black pawn bitboards.
+/// Fast pawn-structure hash from White & Black pawn bitboards.
 #[inline(always)]
 pub fn pawn_structure_hash(board: &Board) -> usize {
     let wp = board.piece_bb(Color::White, Piece::Pawn).0;
@@ -37,7 +41,7 @@ pub fn pawn_structure_hash(board: &Board) -> usize {
     ((h ^ (h >> 32)) as usize) & CORR_MASK
 }
 
-/// Fast non-pawn piece hash (minors, majors, and kings) for secondary correction history.
+/// Fast non-pawn piece hash (minors, majors) for correction history.
 #[inline(always)]
 pub fn non_pawn_hash(board: &Board) -> usize {
     let mut h = 0u64;
@@ -51,13 +55,41 @@ pub fn non_pawn_hash(board: &Board) -> usize {
     ((h ^ (h >> 32)) as usize) & CORR_MASK
 }
 
-/// Optional continuation context from the previous 1-ply and 2-ply moves.
+/// Fast minor-piece + king hash (knights, bishops, kings) for minor correction history.
+#[inline(always)]
+pub fn minor_hash(board: &Board) -> usize {
+    let mut h = 0u64;
+    for c in [Color::White, Color::Black] {
+        let base = if c == Color::White { 0xA24B_AED4_963E_E407 } else { 0x9FB2_1C65_1E98_DF25 };
+        h ^= board.piece_bb(c, Piece::Knight).0.wrapping_mul(base ^ 0x2222_3333);
+        h ^= board.piece_bb(c, Piece::Bishop).0.wrapping_mul(base ^ 0x4444_5555);
+        h ^= board.piece_bb(c, Piece::King).0.wrapping_mul(base ^ 0x6666_7777);
+    }
+    ((h ^ (h >> 32)) as usize) & CORR_MASK
+}
+
+/// Fast major-piece + king hash (rooks, queens, kings) for major correction history.
+#[inline(always)]
+pub fn major_hash(board: &Board) -> usize {
+    let mut h = 0u64;
+    for c in [Color::White, Color::Black] {
+        let base = if c == Color::White { 0xD1B5_4A32_D192_ED03 } else { 0x8CB9_2BA7_2F3D_8DD7 };
+        h ^= board.piece_bb(c, Piece::Rook).0.wrapping_mul(base ^ 0x8888_9999);
+        h ^= board.piece_bb(c, Piece::Queen).0.wrapping_mul(base ^ 0xAAAA_BBBB);
+        h ^= board.piece_bb(c, Piece::King).0.wrapping_mul(base ^ 0xCCCC_DDDD);
+    }
+    ((h ^ (h >> 32)) as usize) & CORR_MASK
+}
+
+/// Optional continuation context from the previous 1-ply, 2-ply, and 4-ply moves.
 #[derive(Copy, Clone, Debug)]
 pub struct ContContext {
     pub prev1_piece: usize,
     pub prev1_to: usize,
     pub prev2_piece: usize,
     pub prev2_to: usize,
+    pub prev4_piece: usize,
+    pub prev4_to: usize,
 }
 
 impl Default for ContContext {
@@ -67,20 +99,27 @@ impl Default for ContContext {
             prev1_to: 0,
             prev2_piece: 12,
             prev2_to: 0,
+            prev4_piece: 12,
+            prev4_to: 0,
         }
     }
 }
 
-/// Killers, butterfly history, capture history, 1-ply/2-ply continuation history,
-/// and dual static-eval correction history tables.
+/// Killers, countermoves, butterfly history, capture history, pawn-structure history,
+/// 1-ply/2-ply continuation history, and 5-way static-eval correction history tables.
 /// Large arrays live in `Box` so `Searcher` keeps a tiny stack footprint on WASM/mobile.
 pub struct MoveHeuristics {
     killers: [[Move; 2]; MAX_PLY],
+    countermoves: Box<[[Move; 64]; 12]>,
     history: Box<[[[i32; 64]; 64]; 2]>,
     cap_history: Box<[[[i32; 6]; 64]; 12]>,
+    pawn_history: Box<[[[i16; 64]; 12]; PAWN_HIST_SIZE]>,
     cont_history: Box<[[[[i16; 64]; 12]; 64]; 12]>,
     pawn_corr: Box<[[i32; CORR_TABLE_SIZE]; 2]>,
     non_pawn_corr: Box<[[i32; CORR_TABLE_SIZE]; 2]>,
+    minor_corr: Box<[[i32; CORR_TABLE_SIZE]; 2]>,
+    major_corr: Box<[[i32; CORR_TABLE_SIZE]; 2]>,
+    cont_corr: Box<[[[i32; 64]; 12]; 2]>,
 }
 
 impl Default for MoveHeuristics {
@@ -93,26 +132,44 @@ impl MoveHeuristics {
     pub fn new() -> Self {
         Self {
             killers: [[Move::NONE; 2]; MAX_PLY],
+            countermoves: vec![[Move::NONE; 64]; 12].try_into().unwrap(),
             history: vec![[[0; 64]; 64]; 2].try_into().unwrap(),
             cap_history: vec![[[0; 6]; 64]; 12].try_into().unwrap(),
+            pawn_history: vec![[[0i16; 64]; 12]; PAWN_HIST_SIZE].try_into().unwrap(),
             cont_history: vec![[[[0i16; 64]; 12]; 64]; 12].try_into().unwrap(),
             pawn_corr: vec![[0i32; CORR_TABLE_SIZE]; 2].try_into().unwrap(),
             non_pawn_corr: vec![[0i32; CORR_TABLE_SIZE]; 2].try_into().unwrap(),
+            minor_corr: vec![[0i32; CORR_TABLE_SIZE]; 2].try_into().unwrap(),
+            major_corr: vec![[0i32; CORR_TABLE_SIZE]; 2].try_into().unwrap(),
+            cont_corr: vec![[[0i32; 64]; 12]; 2].try_into().unwrap(),
         }
     }
 
     pub fn clear(&mut self) {
         self.killers = [[Move::NONE; 2]; MAX_PLY];
+        for p in 0..12 {
+            self.countermoves[p].fill(Move::NONE);
+        }
         for c in 0..2 {
             for f in 0..64 {
                 self.history[c][f].fill(0);
             }
             self.pawn_corr[c].fill(0);
             self.non_pawn_corr[c].fill(0);
+            self.minor_corr[c].fill(0);
+            self.major_corr[c].fill(0);
+            for p in 0..12 {
+                self.cont_corr[c][p].fill(0);
+            }
         }
         for p in 0..12 {
             for sq in 0..64 {
                 self.cap_history[p][sq].fill(0);
+            }
+        }
+        for ph in 0..PAWN_HIST_SIZE {
+            for p in 0..12 {
+                self.pawn_history[ph][p].fill(0);
             }
         }
         for pp in 0..12 {
@@ -139,6 +196,22 @@ impl MoveHeuristics {
                 }
             }
         }
+        for ph in 0..PAWN_HIST_SIZE {
+            for p in 0..12 {
+                for sq in 0..64 {
+                    self.pawn_history[ph][p][sq] /= 2;
+                }
+            }
+        }
+        for pp in 0..12 {
+            for pt in 0..64 {
+                for cp in 0..12 {
+                    for ct in 0..64 {
+                        self.cont_history[pp][pt][cp][ct] /= 2;
+                    }
+                }
+            }
+        }
     }
 
     #[inline(always)]
@@ -146,6 +219,18 @@ impl MoveHeuristics {
         if ply < MAX_PLY && self.killers[ply][0] != mv {
             self.killers[ply][1] = self.killers[ply][0];
             self.killers[ply][0] = mv;
+        }
+    }
+
+    #[inline(always)]
+    pub fn is_killer(&self, ply: usize, mv: Move) -> bool {
+        ply < MAX_PLY && (self.killers[ply][0] == mv || self.killers[ply][1] == mv)
+    }
+
+    #[inline(always)]
+    pub fn record_countermove(&mut self, ctx: ContContext, mv: Move) {
+        if ctx.prev1_piece < 12 && ctx.prev1_to < 64 {
+            self.countermoves[ctx.prev1_piece][ctx.prev1_to] = mv;
         }
     }
 
@@ -169,6 +254,16 @@ impl MoveHeuristics {
             &mut self.history[side.index()][mv.from().index()][mv.to().index()],
             bonus,
         );
+    }
+
+    #[inline(always)]
+    pub fn update_pawn_history(&mut self, pawn_hash: usize, cur_piece: usize, cur_to: usize, bonus: i32) {
+        if cur_piece < 12 && cur_to < 64 {
+            Self::gravity_update_i16(
+                &mut self.pawn_history[pawn_hash & PAWN_HIST_MASK][cur_piece][cur_to],
+                bonus,
+            );
+        }
     }
 
     #[inline(always)]
@@ -210,49 +305,88 @@ impl MoveHeuristics {
                 bonus / 2,
             );
         }
+        if ctx.prev4_piece < 12 {
+            Self::gravity_update_i16(
+                &mut self.cont_history[ctx.prev4_piece][ctx.prev4_to][cur_piece][cur_to],
+                bonus / 4,
+            );
+        }
     }
 
     #[inline(always)]
-    pub fn quiet_history_score(&self, side: Color, mv: Move, cur_piece: usize, ctx: ContContext) -> i32 {
+    pub fn quiet_history_score(
+        &self,
+        side: Color,
+        mv: Move,
+        cur_piece: usize,
+        ctx: ContContext,
+        pawn_hash: usize,
+    ) -> i32 {
         let mut s = self.history[side.index()][mv.from().index()][mv.to().index()];
         let to = mv.to().index();
         if cur_piece < 12 {
+            s += (self.pawn_history[pawn_hash & PAWN_HIST_MASK][cur_piece][to] as i32) / 2;
             if ctx.prev1_piece < 12 {
                 s += self.cont_history[ctx.prev1_piece][ctx.prev1_to][cur_piece][to] as i32;
             }
             if ctx.prev2_piece < 12 {
                 s += self.cont_history[ctx.prev2_piece][ctx.prev2_to][cur_piece][to] as i32;
             }
+            if ctx.prev4_piece < 12 {
+                s += (self.cont_history[ctx.prev4_piece][ctx.prev4_to][cur_piece][to] as i32) / 2;
+            }
         }
         s
     }
 
+    /// Applies 5-way static-eval correction history (pawn, non-pawn, minor, major, continuation),
+    /// clamped safely so learned offsets never overwhelm true material evaluations.
     #[inline(always)]
-    pub fn correct_eval(&self, board: &Board, raw_eval: i32) -> i32 {
+    pub fn correct_eval(&self, board: &Board, raw_eval: i32, pawn_hash: usize, ctx: ContContext) -> i32 {
         let side = board.side().index();
-        let p_corr = self.pawn_corr[side][pawn_structure_hash(board)];
+        let p_corr = self.pawn_corr[side][pawn_hash];
         let np_corr = self.non_pawn_corr[side][non_pawn_hash(board)];
-        let adj = (p_corr + np_corr / 2) / CORR_SCALE;
+        let min_corr = self.minor_corr[side][minor_hash(board)];
+        let maj_corr = self.major_corr[side][major_hash(board)];
+        let c_corr = if ctx.prev1_piece < 12 && ctx.prev1_to < 64 {
+            self.cont_corr[side][ctx.prev1_piece][ctx.prev1_to]
+        } else {
+            0
+        };
+        let adj = ((p_corr * 5 + np_corr * 3 + min_corr * 2 + maj_corr * 2 + c_corr * 2)
+            / (CORR_SCALE * 8))
+            .clamp(-220, 220);
         (raw_eval + adj).clamp(-MATE_THRESHOLD + 1, MATE_THRESHOLD - 1)
     }
 
     #[inline(always)]
-    pub fn update_corr(&mut self, board: &Board, depth: u8, diff: i32) {
+    pub fn update_corr(
+        &mut self,
+        board: &Board,
+        depth: u8,
+        diff: i32,
+        pawn_hash: usize,
+        ctx: ContContext,
+    ) {
         let side = board.side().index();
         let weight = ((depth as i32 + 1).min(16)) * 2;
         let scaled = (diff * CORR_SCALE).clamp(-CORR_MAX, CORR_MAX);
 
-        let ph = pawn_structure_hash(board);
-        let p_entry = &mut self.pawn_corr[side][ph];
-        *p_entry = ((*p_entry * (CORR_SCALE - weight) + scaled * weight) / CORR_SCALE)
-            .clamp(-CORR_MAX, CORR_MAX);
+        let update_slot = |slot: &mut i32| {
+            *slot = ((*slot * (CORR_SCALE - weight) + scaled * weight) / CORR_SCALE)
+                .clamp(-CORR_MAX, CORR_MAX);
+        };
 
-        let nph = non_pawn_hash(board);
-        let np_entry = &mut self.non_pawn_corr[side][nph];
-        *np_entry = ((*np_entry * (CORR_SCALE - weight) + scaled * weight) / CORR_SCALE)
-            .clamp(-CORR_MAX, CORR_MAX);
+        update_slot(&mut self.pawn_corr[side][pawn_hash]);
+        update_slot(&mut self.non_pawn_corr[side][non_pawn_hash(board)]);
+        update_slot(&mut self.minor_corr[side][minor_hash(board)]);
+        update_slot(&mut self.major_corr[side][major_hash(board)]);
+        if ctx.prev1_piece < 12 && ctx.prev1_to < 64 {
+            update_slot(&mut self.cont_corr[side][ctx.prev1_piece][ctx.prev1_to]);
+        }
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[inline(always)]
     pub fn score_move(
         &self,
@@ -261,6 +395,7 @@ impl MoveHeuristics {
         tt_move: Move,
         ply: usize,
         ctx: ContContext,
+        pawn_hash: usize,
     ) -> i32 {
         if mv == tt_move {
             return TT_SCORE;
@@ -296,7 +431,13 @@ impl MoveHeuristics {
                 return KILLER_2_SCORE;
             }
         }
-        self.quiet_history_score(board.side(), mv, att_idx, ctx)
+        if ctx.prev1_piece < 12
+            && ctx.prev1_to < 64
+            && mv == self.countermoves[ctx.prev1_piece][ctx.prev1_to]
+        {
+            return COUNTERMOVE_SCORE;
+        }
+        self.quiet_history_score(board.side(), mv, att_idx, ctx, pawn_hash)
     }
 
     #[inline(always)]
@@ -321,6 +462,7 @@ impl MoveHeuristics {
 }
 
 /// Scores all moves in `list` into `scores`.
+#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn score_moves(
     board: &Board,
@@ -330,9 +472,10 @@ pub fn score_moves(
     tt_move: Move,
     ply: usize,
     ctx: ContContext,
+    pawn_hash: usize,
 ) {
     for (i, &mv) in list.as_slice().iter().enumerate() {
-        scores[i] = heuristics.score_move(board, mv, tt_move, ply, ctx);
+        scores[i] = heuristics.score_move(board, mv, tt_move, ply, ctx, pawn_hash);
     }
 }
 
@@ -367,4 +510,30 @@ pub fn pick_next_move(list: &mut MoveList, scores: &mut [i32; 256], idx: usize) 
         scores.swap(idx, best);
     }
     list.get(idx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn correction_and_pawn_history_clamp_and_update() {
+        let mut h = MoveHeuristics::new();
+        let b = Board::startpos();
+        let ph = pawn_structure_hash(&b);
+        let ctx = ContContext::default();
+        assert_eq!(h.correct_eval(&b, 100, ph, ctx), 100);
+        for _ in 0..40 {
+            h.update_corr(&b, 8, 500, ph, ctx);
+        }
+        let corrected = h.correct_eval(&b, 100, ph, ctx);
+        assert!(corrected > 100 && corrected <= 400, "unexpected corrected eval {corrected}");
+
+        h.update_pawn_history(ph, piece_idx(Color::White, Piece::Knight), 21, 1000);
+        let mv = Move::from_uci(&b, "g1f3").unwrap();
+        assert!(h.quiet_history_score(Color::White, mv, piece_idx(Color::White, Piece::Knight), ctx, ph) > 0);
+        h.age_history();
+        h.clear();
+        assert_eq!(h.correct_eval(&b, 100, ph, ctx), 100);
+    }
 }

@@ -7,7 +7,10 @@ pub mod hce;
 pub mod nnue;
 
 pub use hce::{evaluate_breakdown, EvalBreakdown, Score};
-pub use nnue::{feature_index, Accumulator, Network, HIDDEN_SIZE, INPUT_SIZE, NET_BYTES, QA, QB, SCALE};
+pub use nnue::{
+    feature_index, output_bucket, pack_king_state, Accumulator, FinnyTable, Network, HIDDEN_SIZE,
+    INPUT_SIZE, NET_BYTES, NUM_INPUT_BUCKETS, NUM_OUTPUT_BUCKETS, QA, QB, SCALE,
+};
 
 /// Active search evaluator: HCE by default, or embedded NNUE when built with `--features nnue`.
 #[inline]

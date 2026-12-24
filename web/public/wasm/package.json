@@ -6,13 +6,18 @@
   ],
   "description": "WebAssembly bindings (single-threaded, chunked search) for Vyuha in the browser.",
   "version": "0.1.0",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/senapati484/vyuha"
+  },
   "files": [
     "vyuha_wasm_bg.wasm",
     "vyuha_wasm.js",
     "vyuha_wasm.d.ts"
   ],
   "main": "vyuha_wasm.js",
+  "homepage": "https://vyuha-fd566.web.app",
   "types": "vyuha_wasm.d.ts",
   "sideEffects": [
     "./snippets/*"

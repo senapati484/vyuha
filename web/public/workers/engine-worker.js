@@ -15,7 +15,7 @@ self.onmessage = async (event) => {
     if (msg.type === "init") {
       const t0 = performance.now();
       await initWasm({ module_or_path: "/wasm/vyuha_wasm_bg.wasm" });
-      engine = new VyuhaEngine(16);
+      engine = new VyuhaEngine(32);
       const loadMs = Math.round(performance.now() - t0);
       self.postMessage({ type: "ready", loadMs });
       return;
